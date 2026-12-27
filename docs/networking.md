@@ -44,6 +44,10 @@ Both options behave the same way:
 - A write of zero bytes sends nothing and returns 0, so the peer's read keeps waiting instead of seeing EOF. A zero-byte UDP datagram is real and arrives.
 - A reset, from a crashed peer or a `net_reset` fault, reaches your code as `ECONNRESET` through `net_overlay` and `sim` alike, so `errors.Is(err, syscall.ECONNRESET)` works on a read, a write or a `net.OpError`. As on Linux, the first read or write that sees the reset fails with `ECONNRESET` and later writes fail with `EPIPE`, and a write to a peer that closed cleanly fails with `EPIPE`. A write hears that the peer closed or crashed only when its FIN or reset could have arrived: before that, including while a partition holds the news, the write succeeds and its bytes are dropped. A write on a connection you closed yourself fails at once.
 
+## Known limit: dialing into a jam
+
+A dial returns a connected socket at once, whatever the link looks like. When a `jam` clog holds the path, the server accepts the connection only after the clog lifts, but the dialer does not wait for that. So `net.DialTimeout`, a context deadline on a dial and `Dialer.Timeout` never fire for a jam; the program sees its first read or write wait instead. Code that handles a dial timeout is not exercised by this fault. A partition or a `stop` clog refuses the dial with `ECONNREFUSED`, which does reach the program. See [faults.md](faults.md#network-faults).
+
 ## UDP
 
 A UDP socket on one node talks to any other through the same link table as TCP, and every datagram draws its own latency, so datagrams overtake each other whenever the latency range allows it.

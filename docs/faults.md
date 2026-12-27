@@ -142,6 +142,8 @@ Every network fault is directional underneath: it decides what happens to traffi
 | clog `jam` | accepted only after the clog lifts | held, delivered after the clog lifts | none, only timeouts |
 | clog `slow` | accepted `clog_delay` later when the slow direction points at the listener | arrives `clog_delay` later, in order | none |
 
+A dial into a `jam` clog returns a connected socket at once, and the server accepts the connection only after the clog lifts, so the program's first read or write is what waits. A connect timeout, such as `net.DialTimeout`, a dial context or `Dialer.Timeout`, never fires for a jam, and the code a program runs when its dial times out is not reached. This is a known limit. Making the dial wait would change the timing of every run that dials into a jam, and `sim.Dial` has no timeout to give it, so it is left as it is for now.
+
 A clog targets one of four shapes, chosen at random: one link in one direction (`n1 -> n2`), or a node's inbound, outbound, or inbound and outbound traffic. A one-way partition, where `n1` can hear `n2` but `n2` cannot hear `n1`, is a `stop` clog on one link or an outbound clog on one node. Faults stack: a slow clog over a partition adds its delay to the held traffic.
 
 Partition topologies follow Jepsen's nemeses. `half` is the original random split and stays the default, so existing seeds keep their schedules. `majority` needs at least 3 nodes and `majorities_ring` at least 4, workload included; the config is rejected otherwise. A ring partition is written as overlapping groups, and two nodes can talk only if some group holds both.
