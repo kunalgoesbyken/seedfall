@@ -2,9 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,9 +45,9 @@ func ReadScheduleFile(path string) (ScheduleFile, error) {
 	}
 	var file ScheduleFile
 	if trimmed := bytes.TrimSpace(b); len(trimmed) > 0 && trimmed[0] == '[' {
-		err = json.Unmarshal(trimmed, &file.Faults)
+		err = DecodeStrict(trimmed, &file.Faults)
 	} else {
-		err = json.Unmarshal(b, &file)
+		err = DecodeStrict(b, &file)
 	}
 	if err != nil {
 		return ScheduleFile{}, fmt.Errorf("%s: %w", path, err)
@@ -54,6 +56,18 @@ func ReadScheduleFile(path string) (ScheduleFile, error) {
 		file.Faults = []Fault{}
 	}
 	return file, nil
+}
+
+func DecodeStrict(b []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return cmp.Or(err, errors.New("unexpected data after the top-level value"))
+	}
+	return nil
 }
 
 func WriteScheduleFile(path string, file ScheduleFile) error {

@@ -106,6 +106,39 @@ func TestGuestArtifactsReplayExactly(t *testing.T) {
 	}
 }
 
+func TestReadScheduleFileRejectsWhatItWouldIgnore(t *testing.T) {
+	crash := `{"at":"1s","kind":"crash","node":"server","until":"2s"}`
+	tests := []struct {
+		name, body string
+		faults     int
+		ok         bool
+	}{
+		{"object", `{"seed":1,"faults":[` + crash + `],"duration":"5s"}`, 1, true},
+		{"object with a trailing newline", `{"seed":1,"faults":[` + crash + "]}\n", 1, true},
+		{"bare array", `[` + crash + `]`, 1, true},
+		{"empty array", `[]`, 0, true},
+		{"object without faults", `{"seed":1}`, 0, true},
+		{"misspelled faults", `{"seed":1,"faluts":[` + crash + `]}`, 0, false},
+		{"misspelled duration", `{"seed":1,"faults":[],"duraton":"5s"}`, 0, false},
+		{"misspelled fault field", `{"seed":1,"faults":[{"at":"1s","kind":"crash","nod":"server"}]}`, 0, false},
+		{"misspelled field in a bare array", `[{"at":"1s","kind":"crash","nod":"server"}]`, 0, false},
+		{"data after the object", `{"seed":1,"faults":[]} {"seed":2}`, 0, false},
+		{"data after the array", `[] []`, 0, false},
+		{"garbage after the object", `{"seed":1} x`, 0, false},
+		{"extra closing brace", `{"seed":1}}`, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "faults.json")
+			os.WriteFile(path, []byte(tt.body), 0o644)
+			file, err := ReadScheduleFile(path)
+			if (err == nil) != tt.ok || len(file.Faults) != tt.faults {
+				t.Fatalf("got %d faults and error %v, want %d faults and ok %v", len(file.Faults), err, tt.faults, tt.ok)
+			}
+		})
+	}
+}
+
 func TestArtifactDirsDoNotCollideAcrossConfigs(t *testing.T) {
 	dir := t.TempDir()
 	a := &Config{Dir: dir, Path: filepath.Join(dir, "seedfall.always.json")}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -214,6 +215,20 @@ func TestGuestFailureReplaysFromItsSchedule(t *testing.T) {
 	}
 	if !replay.sameFailure(failed) || replay.Reason != failed.Reason {
 		t.Fatalf("replay failed with %q, want %q", replay.Reason, failed.Reason)
+	}
+}
+
+func TestGuestReplayDoesNotDependOnTheOrderOfTheFaultList(t *testing.T) {
+	r := guestRunner(t, false)
+	failed := firstFailure(t, r)
+	latestFirst := slices.Clone(failed.Faults)
+	slices.SortStableFunc(latestFirst, func(a, b Fault) int { return cmp.Compare(b.At, a.At) })
+	if reflect.DeepEqual(latestFirst, failed.Faults) {
+		t.Fatalf("seed %d has faults already in reverse order; the test exercises nothing", failed.Seed)
+	}
+	replay := r.Run(failed.Seed, latestFirst)
+	if diff, diverged := divergence(failed.Trace, replay.Trace); diverged {
+		t.Fatalf("replaying seed %d with its faults listed latest first diverges at %s", failed.Seed, diff)
 	}
 }
 
