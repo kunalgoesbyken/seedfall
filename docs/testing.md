@@ -52,8 +52,8 @@ govulncheck also reports standard library vulnerabilities, so run it with the la
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | every push to `main` and every pull request | gofmt, `go vet`, staticcheck, govulncheck, the site checks (`scripts/site-check.sh` and an up-to-date `site/llms.txt` and `site/llms-full.txt`); `go test -race ./...` on Ubuntu, macOS and Windows; and two example sweeps through the GitHub Action with `-check` |
+| `ci.yml` | every push to `main` and every pull request | gofmt, `go vet`, staticcheck, govulncheck, the site checks (`scripts/site-check.sh`, and an up-to-date `site/docs`, `site/sitemap.xml`, `site/llms.txt` and `site/llms-full.txt`), `goreleaser check`; `go test -race ./...` on Ubuntu, macOS and Windows; `go vet`, `go test` and `pytest` for `gym/`; and six example runs through the GitHub Action: four sweeps with `-check` (kvlog fixed, kvlog rewind, ledger, upgrade), one `verify` and one `mutate` |
 | `regress.yml` | nightly, or by hand | `bash scripts/regress.sh` |
 | `codeql.yml` | every push to `main`, every pull request, weekly | CodeQL analysis of the Go code |
 
-Dependabot opens weekly updates for the root module and the GitHub Actions. The examples are left alone on purpose: each pins the library version its findings were made against.
+Dependabot opens monthly updates for the root module and the GitHub Actions. The examples are left alone on purpose: each pins the library version its findings were made against.
