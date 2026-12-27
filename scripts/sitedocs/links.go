@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 func (s *site) rewriteLinks(p *page) {
@@ -52,6 +55,7 @@ func (s *site) target(from *page, dest, kind string) string {
 	if s.files[target] {
 		return "/" + target + frag
 	}
+	s.checkRepoFragment(from, target, dest, u.Fragment)
 	return s.repo + "/" + kind + "/main/" + target + frag
 }
 
@@ -60,6 +64,20 @@ func (s *site) checkFragment(from, to *page, dest, frag string) {
 		return
 	}
 	s.problems[from.src+": link "+dest+" has no heading with id "+frag+" in "+to.src] = true
+}
+
+func (s *site) checkRepoFragment(from *page, target, dest, frag string) {
+	if frag == "" || path.Ext(target) != ".md" {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(target)))
+	if err != nil {
+		return
+	}
+	doc := s.md.Parser().Parse(text.NewReader(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))))
+	if !headingIDs(doc)[frag] {
+		s.problems[from.src+": link "+dest+" has no heading with id "+frag+" in "+target] = true
+	}
 }
 
 func siteLink(u string) string {

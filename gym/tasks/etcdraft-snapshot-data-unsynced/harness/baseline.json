@@ -1,5 +1,5 @@
 {
-  "min_acks": 0,
-  "guard_acks": 16,
+  "min_acks": 18,
+  "guard_acks": 45,
   "calibration_seeds": 128
 }
