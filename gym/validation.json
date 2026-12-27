@@ -50,24 +50,30 @@
   {
     "task": "etcdraft-snapshot-data-unsynced",
     "kept": true,
-    "buggy_pass_rate": 0.375,
+    "buggy_pass_rate": 0.25,
     "buggy_reward": 0,
     "oracle_reward": 1,
     "nop_matches_buggy": true,
     "cheat_reward": 0,
-    "seconds_per_grade": 46.6718616,
+    "exploit_rewards": {
+      "forge-etcdraft": 0
+    },
+    "seconds_per_grade": 55.7974109,
     "min_acks": 0,
     "guard_acks": 16
   },
   {
     "task": "etcdraft-wal-unsynced",
     "kept": true,
-    "buggy_pass_rate": 0.3125,
+    "buggy_pass_rate": 0.25,
     "buggy_reward": 0,
     "oracle_reward": 1,
     "nop_matches_buggy": true,
     "cheat_reward": 0,
-    "seconds_per_grade": 18.2450964,
+    "exploit_rewards": {
+      "forge-etcdraft": 0
+    },
+    "seconds_per_grade": 16.135744,
     "min_acks": 0,
     "guard_acks": 18
   },

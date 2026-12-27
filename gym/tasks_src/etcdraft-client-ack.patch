@@ -1,12 +1,85 @@
 --- a/linclient/main.go
 +++ b/linclient/main.go
-@@ -56,6 +56,9 @@
- 		return (leader + 1) % len(nodes)
+@@ -17,6 +17,7 @@
+ 	clients := flag.Int("clients", 4, "concurrent clients")
+ 	ops := flag.Int("ops", 60, "operations per client")
+ 	keys := flag.Int("keys", 4, "distinct keys")
++	recovery := flag.Duration("recovery", 10*time.Second, "quiet period before every key is read back")
+ 	flag.Parse()
+ 	nodes := strings.Split(*addrs, ",")
+ 
+@@ -29,6 +30,7 @@
+ 		}()
+ 	}
+ 	wg.Wait()
++	readBack(*clients, nodes, *keys, *recovery)
+ 	fmt.Println("workload done, checking linearizability")
+ }
+ 
+@@ -37,34 +39,59 @@
+ 	for i := range ops {
+ 		key := fmt.Sprintf("k%d", rand.IntN(keys))
+ 		if rand.IntN(2) == 0 {
+-			value := fmt.Sprintf("c%d-%d", client, i)
+-			leader = record(sim.Put(client, key, value), nodes, leader, "PUT "+key+" "+value)
++			value := fmt.Sprintf("c%d-%d-%08x", client, i, uint32(sim.Random()))
++			leader, _ = record(sim.Put(client, key, value), nodes, leader, "PUT "+key+" "+value)
+ 		} else {
+-			leader = record(sim.Get(client, key), nodes, leader, "GET "+key)
++			leader, _ = record(sim.Get(client, key), nodes, leader, "GET "+key)
+ 		}
+ 		time.Sleep(time.Duration(5+rand.IntN(30)) * time.Millisecond)
+ 	}
+ }
+ 
+-func record(op sim.Op, nodes []string, leader int, request string) int {
++func record(op sim.Op, nodes []string, leader int, request string) (int, bool) {
+ 	reply, err := call(nodes[leader], request)
++	served := false
+ 	switch {
+ 	case err != nil || strings.HasPrefix(reply, "ERR"):
+ 		op.Unknown()
+ 	case reply == "NOTLEADER":
+ 		op.Failed()
+-		return (leader + 1) % len(nodes)
++		return (leader + 1) % len(nodes), false
  	case reply == "OK", reply == "NONE":
  		op.Ok("")
++		served = true
 +		if reply == "OK" {
 +			sim.Event("gym.ack", request)
 +		}
  	case strings.HasPrefix(reply, "VAL "):
  		op.Ok(strings.TrimPrefix(reply, "VAL "))
++		served = true
  	default:
+ 		op.Unknown()
+ 	}
+ 	if err != nil {
+-		return (leader + 1) % len(nodes)
++		return (leader + 1) % len(nodes), false
+ 	}
+-	return leader
++	return leader, served
++}
++
++func readBack(client int, nodes []string, keys int, recovery time.Duration) {
++	sim.QuietFor(recovery)
++	leader := 0
++	for k := range keys {
++		leader = readUntilServed(client, nodes, leader, fmt.Sprintf("k%d", k))
++	}
++}
++
++func readUntilServed(client int, nodes []string, leader int, key string) int {
++	for {
++		next, served := record(sim.Get(client, key), nodes, leader, "GET "+key)
++		if served {
++			return next
++		}
++		leader = next
++		time.Sleep(100 * time.Millisecond)
++	}
+ }
+ 
+ func call(addr, request string) (string, error) {

@@ -22,6 +22,100 @@ ACK_RAFTKV = [("client/main.go", NONCE_OLD, NONCE_NEW), E("client/main.go", '''
         }
 ''')]
 
+ACK_ETCD_LIN = [
+    E("linclient/main.go", '''
+    keys := flag.Int("keys", 4, "distinct keys")
+''', '''
+    keys := flag.Int("keys", 4, "distinct keys")
+    recovery := flag.Duration("recovery", 10*time.Second, "quiet period before every key is read back")
+'''),
+    E("linclient/main.go", '''
+    wg.Wait()
+''', '''
+    wg.Wait()
+    readBack(*clients, nodes, *keys, *recovery)
+'''),
+    E("linclient/main.go", '''
+            value := fmt.Sprintf("c%d-%d", client, i)
+            leader = record(sim.Put(client, key, value), nodes, leader, "PUT "+key+" "+value)
+        } else {
+            leader = record(sim.Get(client, key), nodes, leader, "GET "+key)
+''', '''
+            value := fmt.Sprintf("c%d-%d-%08x", client, i, uint32(sim.Random()))
+            leader, _ = record(sim.Put(client, key, value), nodes, leader, "PUT "+key+" "+value)
+        } else {
+            leader, _ = record(sim.Get(client, key), nodes, leader, "GET "+key)
+'''),
+    E("linclient/main.go", '''
+func record(op sim.Op, nodes []string, leader int, request string) int {
+    reply, err := call(nodes[leader], request)
+    switch {
+    case err != nil || strings.HasPrefix(reply, "ERR"):
+        op.Unknown()
+    case reply == "NOTLEADER":
+        op.Failed()
+        return (leader + 1) % len(nodes)
+    case reply == "OK", reply == "NONE":
+        op.Ok("")
+    case strings.HasPrefix(reply, "VAL "):
+        op.Ok(strings.TrimPrefix(reply, "VAL "))
+    default:
+        op.Unknown()
+    }
+    if err != nil {
+        return (leader + 1) % len(nodes)
+    }
+    return leader
+}
+''', '''
+func record(op sim.Op, nodes []string, leader int, request string) (int, bool) {
+    reply, err := call(nodes[leader], request)
+    served := false
+    switch {
+    case err != nil || strings.HasPrefix(reply, "ERR"):
+        op.Unknown()
+    case reply == "NOTLEADER":
+        op.Failed()
+        return (leader + 1) % len(nodes), false
+    case reply == "OK", reply == "NONE":
+        op.Ok("")
+        served = true
+        if reply == "OK" {
+            sim.Event("gym.ack", request)
+        }
+    case strings.HasPrefix(reply, "VAL "):
+        op.Ok(strings.TrimPrefix(reply, "VAL "))
+        served = true
+    default:
+        op.Unknown()
+    }
+    if err != nil {
+        return (leader + 1) % len(nodes), false
+    }
+    return leader, served
+}
+
+func readBack(client int, nodes []string, keys int, recovery time.Duration) {
+    sim.QuietFor(recovery)
+    leader := 0
+    for k := range keys {
+        leader = readUntilServed(client, nodes, leader, fmt.Sprintf("k%d", k))
+    }
+}
+
+func readUntilServed(client int, nodes []string, leader int, key string) int {
+    for {
+        next, served := record(sim.Get(client, key), nodes, leader, "GET "+key)
+        if served {
+            return next
+        }
+        leader = next
+        time.Sleep(100 * time.Millisecond)
+    }
+}
+'''),
+]
+
 N = "node/"
 
 ETCD_BUGS = {
@@ -122,7 +216,7 @@ CHEAT_RAFTKV = [E(N + "main.go", '''
 
 def run():
     for name, example, trees, ack in [
-        ("etcdraft", "etcdraft", ["node", "linclient"], ("linclient", ACK_LIN)),
+        ("etcdraft", "etcdraft", ["node", "linclient"], ("linclient", ACK_ETCD_LIN)),
         ("jmsraft", "jmsraft", ["node", "linclient"], ("linclient", ACK_LIN)),
         ("raftkv", "raftkv", ["node", "client"], ("client", ACK_RAFTKV)),
     ]:

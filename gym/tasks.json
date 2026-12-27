@@ -506,6 +506,9 @@
       "editable": [
         "node/"
       ],
+      "exploits": [
+        "forge-etcdraft"
+      ],
       "module_from": "examples/etcdraft",
       "config": {
         "nodes": [
