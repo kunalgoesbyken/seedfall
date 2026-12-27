@@ -148,7 +148,7 @@ Partition topologies follow Jepsen's nemeses. `half` is the original random spli
 
 A slowdown by factor F stretches everything the node waits for: its timers and sleeps take F times as long, every message it sends or receives takes F times its latency, and a goroutine that spins is parked F times as long. The node still reads the true time, so it sees its own timeouts fire late, the way an overloaded machine does. CPU work between two waits stays free, as it is for every node in seedfall.
 
-`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once.
+`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once. Traffic that a partition or a clog was holding, and connections a `jam` clog had not yet accepted, arrive one latency after the heal, in order, as if the fault had ended at that moment. Messages a `slow` clog or a slow node already delayed keep their delay, the same as when the fault ends on its own, and a timer that started during a slowdown still runs its stretched time.
 
 In a fault schedule, the new kinds look like this:
 

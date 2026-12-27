@@ -33,7 +33,21 @@ const (
 	chunkReset
 )
 
+type transit struct {
+	free int64
+	hold int64
+	tail int64
+}
+
+func (t transit) arrival(healed int64) int64 {
+	if t.hold == 0 {
+		return t.free
+	}
+	return max(t.free, min(t.hold, healed)+t.tail)
+}
+
 type chunk struct {
+	transit
 	at   int64
 	kind chunkKind
 	data []byte
@@ -53,6 +67,7 @@ type endpoint struct {
 	inbox    []chunk
 	lastSent int64
 	acceptAt int64
+	syn      transit
 	gone     bool
 	rdShut   bool
 	wrShut   bool
@@ -171,14 +186,11 @@ func (n *network) dial(inst *instance, addr string) int32 {
 		return code
 	}
 	there := n.w.link(from, host)
-	acceptAt := n.w.now + n.w.latency(from, host)
-	if held := max(there.held, n.w.link(host, from).held); held > 0 {
-		acceptAt = max(acceptAt, held+n.w.latency(from, host))
-	}
-	acceptAt += there.delay
+	syn := n.transit(from, host, max(there.held, n.w.link(host, from).held), there.delay)
+	acceptAt := syn.arrival(never)
 	client := &endpoint{id: n.alloc(), owner: inst, local: local, remote: target}
 	client.conn = client.id
-	server := &endpoint{conn: client.id, owner: l.owner, peer: client, acceptAt: acceptAt, local: target, remote: local}
+	server := &endpoint{conn: client.id, owner: l.owner, peer: client, acceptAt: acceptAt, syn: syn, local: target, remote: local}
 	client.peer = server
 	server.connMsg = n.w.rec.message(Message{Conn: client.id, Kind: MessageConnect, From: from, To: host, FromInstance: inst.label, ToInstance: l.owner.label, Sent: time.Duration(n.w.now), Arrives: time.Duration(acceptAt), Read: unread, Held: there.held > 0})
 	n.w.netLine(inst, "net %s dials %s conn %d, arrives %s", inst.label, addr, client.id, fmtTime(acceptAt))
@@ -240,22 +252,27 @@ func (n *network) endpoint(inst *instance, id int32) *endpoint {
 	return ep
 }
 
+func (n *network) transit(src, dst string, held, delay int64) transit {
+	t := transit{free: n.w.now + n.w.latency(src, dst) + delay}
+	if held > 0 {
+		t.hold, t.tail = held, n.w.latency(src, dst)+delay
+	}
+	return t
+}
+
 func (n *network) send(from *endpoint, kind chunkKind, data []byte) {
 	to := from.peer
 	src, dst := from.owner.node.name(), to.owner.node.name()
 	link := n.w.link(src, dst)
-	at := n.w.now + n.w.latency(src, dst)
-	if link.held > 0 {
-		at = max(at, link.held+n.w.latency(src, dst))
-	}
-	at += link.delay
-	at = max(at, from.lastSent)
+	c := chunk{transit: n.transit(src, dst, link.held, link.delay), kind: kind, data: data, sent: n.w.now}
+	at := max(c.arrival(never), from.lastSent)
+	c.at = at
 	from.lastSent = at
 	m := Message{Conn: from.conn, Kind: chunkNames[kind], From: src, To: dst, FromInstance: from.owner.label, ToInstance: to.owner.label, Bytes: len(data), Sent: time.Duration(n.w.now), Arrives: time.Duration(at), Read: unread, Held: link.held > 0}
-	n.deliver(to, chunk{at: at, kind: kind, data: data, sent: n.w.now}, m)
+	n.deliver(to, c, m)
 	if n.w.duplicates(to.owner.node, kind) {
 		m.Duplicate = true
-		n.deliver(to, chunk{at: at, kind: kind, data: data, sent: n.w.now}, m)
+		n.deliver(to, c, m)
 	}
 	to.owner.wakeAt = min(to.owner.wakeAt, at)
 }
@@ -283,6 +300,13 @@ func deliveryNote(m Message) string {
 		return ", held by a partition or clog"
 	}
 	return ""
+}
+
+func (r *recorder) rearrive(id int, at int64) {
+	if r == nil || id == 0 {
+		return
+	}
+	r.messages[id-1].Arrives = time.Duration(at)
 }
 
 func (n *network) seen(ep *endpoint, c *chunk) {

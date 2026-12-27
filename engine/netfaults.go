@@ -281,6 +281,50 @@ func (w *world) healNetwork() {
 	for _, n := range w.nodes {
 		n.slowUntil = min(n.slowUntil, w.now)
 	}
+	w.net.release()
+}
+
+func (n *network) release() {
+	for _, id := range n.ids() {
+		switch h := n.handles[id].(type) {
+		case *endpoint:
+			n.releaseInbox(h)
+		case *listener:
+			for _, ep := range h.backlog {
+				n.releaseAccept(h, ep)
+				n.releaseInbox(ep)
+			}
+		}
+	}
+}
+
+func (n *network) releaseAccept(l *listener, ep *endpoint) {
+	if ep.syn.hold <= n.w.now {
+		return
+	}
+	ep.acceptAt = ep.syn.arrival(n.w.now)
+	l.owner.wakeAt = min(l.owner.wakeAt, ep.acceptAt)
+	n.w.rec.rearrive(ep.connMsg, ep.acceptAt)
+}
+
+func (n *network) releaseInbox(ep *endpoint) {
+	first := slices.IndexFunc(ep.inbox, func(c chunk) bool { return c.hold > n.w.now })
+	if first < 0 {
+		return
+	}
+	var prev int64
+	if first > 0 {
+		prev = ep.inbox[first-1].at
+	}
+	for i := first; i < len(ep.inbox); i++ {
+		c := &ep.inbox[i]
+		prev = max(c.arrival(n.w.now), prev)
+		c.at = prev
+		n.w.rec.rearrive(c.msg, c.at)
+	}
+	ep.peer.lastSent = prev
+	ep.owner.wakeAt = min(ep.owner.wakeAt, ep.inbox[first].at)
+	n.w.netLine(ep.owner, "net %s: the heal releases held traffic on conn %d, it arrives from %s", ep.owner.label, ep.conn, fmtTime(ep.inbox[first].at))
 }
 
 func fmtGroups(groups [][]string) string {
