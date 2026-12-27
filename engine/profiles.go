@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type ConfigRef struct {
@@ -49,7 +50,11 @@ func shellQuote(s string) string {
 
 func doubleQuotable(s string) bool {
 	return strings.Contains(s, `\`) && !strings.Contains(s, `\\`) && !strings.HasSuffix(s, `\`) &&
-		strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || strings.ContainsRune("\"$`!%", r) }) < 0
+		strings.IndexFunc(s, func(r rune) bool { return !doubleQuoteSafe(r) }) < 0
+}
+
+func doubleQuoteSafe(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(`\ -_./:=,+@~#()&'`, r)
 }
 
 func shellSafe(r rune) bool {

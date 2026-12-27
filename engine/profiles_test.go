@@ -395,6 +395,9 @@ func TestShellQuoteKeepsEveryShellHonest(t *testing.T) {
 		{`C:\a%b%\seedfall.json`, `'C:\a%b%\seedfall.json'`},
 		{"C:\\a\nb.json", "'C:\\a\nb.json'"},
 		{"a=b\\c", `"a=b\c"`},
+		{`C:\données (1)\seedfall.json`, `"C:\données (1)\seedfall.json"`},
+		{"C:\\a\u201d;calc;\u201c\\b.json", "'C:\\a\u201d;calc;\u201c\\b.json'"},
+		{"C:\\a\u201eb.json", "'C:\\a\u201eb.json'"},
 	}
 	for _, tt := range tests {
 		if got := shellQuote(tt.in); got != tt.want {
