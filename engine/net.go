@@ -331,6 +331,9 @@ func (n *network) write(inst *instance, id int32, data []byte) int32 {
 	if ep.peer.gone {
 		return codeReset
 	}
+	if len(data) == 0 {
+		return 0
+	}
 	n.send(ep, chunkData, data)
 	return int32(len(data))
 }

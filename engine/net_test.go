@@ -135,3 +135,43 @@ func TestDropResetsEveryConnectionOfACrashedInstance(t *testing.T) {
 		t.Fatalf("dial a crashed listener = %d, want codeRefused", got)
 	}
 }
+
+func TestEmptyWriteSendsNothingAndIsNotEOF(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	buf := make([]byte, 8)
+	for _, data := range [][]byte{nil, {}} {
+		if got := f.w.net.write(f.client, f.conn, data); got != 0 {
+			t.Fatalf("empty write = %d, want 0", got)
+		}
+	}
+	f.w.net.write(f.client, f.conn, []byte("hi"))
+	f.w.net.write(f.client, f.conn, nil)
+	f.w.now += int64(ms(5))
+	if got := f.w.net.read(f.server, f.peer, buf); string(buf[:max(got, 0)]) != "hi" {
+		t.Fatalf("read = %d, want the data written around the empty writes", got)
+	}
+	if got := f.w.net.read(f.server, f.peer, buf); got != codeAgain {
+		t.Fatalf("read after the data = %d, want codeAgain and not a false EOF", got)
+	}
+	f.w.net.close(f.client, f.conn)
+	f.w.now += int64(ms(5))
+	if got := f.w.net.read(f.server, f.peer, buf); got != codeEOF {
+		t.Fatalf("read after close = %d, want codeEOF", got)
+	}
+}
+
+func TestEmptyWriteStillReportsAClosedConnection(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	f.w.net.shutdown(f.client, f.conn, shutWrite)
+	if got := f.w.net.write(f.client, f.conn, nil); got != codePipe {
+		t.Fatalf("empty write after CloseWrite = %d, want codePipe", got)
+	}
+	f.w.net.close(f.server, f.peer)
+	if got := f.w.net.write(f.client, f.conn, nil); got == 0 {
+		t.Fatal("empty write after the peer closed succeeded")
+	}
+	f.w.net.close(f.client, f.conn)
+	if got := f.w.net.write(f.client, f.conn, nil); got != codeBadFD {
+		t.Fatalf("empty write on a closed handle = %d, want codeBadFD", got)
+	}
+}

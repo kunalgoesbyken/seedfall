@@ -281,3 +281,14 @@ func TestBranchRerandomizesUDPLoss(t *testing.T) {
 		t.Fatalf("udp stream after a branch drew %d, want the branch's %d", got, want)
 	}
 }
+
+func TestEmptyDatagramArrives(t *testing.T) {
+	f := udpPair(t, Range{ms(1), ms(1)})
+	if got := f.w.net.sendto(f.a, f.sa, "b:9000", nil); got != 0 {
+		t.Fatalf("sendto of an empty datagram = %d, want 0", got)
+	}
+	f.w.now += int64(ms(1))
+	if msg, from := f.recv(t); msg != "" || from != "a:9000" {
+		t.Fatalf("received %q from %q, want the empty datagram from a:9000", msg, from)
+	}
+}
