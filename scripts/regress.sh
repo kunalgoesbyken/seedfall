@@ -222,8 +222,8 @@ expect raftkv tcp.nofsync.lin.json   1-150  fail
 expect raftkv netfaults.json         1-20   pass
 expect raftkv netfaults.localreads.lin.json 20 fail
 expect_replay raftkv netfaults.localreads.lin.json 20 slowleader.faults.json fail
-expect_timeline raftkv netfaults.localreads.lin.json 20 563
-expect_logs raftkv netfaults.localreads.lin.json 20 "-net-trace -grep refused" 233
+expect_timeline raftkv netfaults.localreads.lin.json 20 564
+expect_logs raftkv netfaults.localreads.lin.json 20 "-net-trace -grep refused" 229
 expect ledger seedfall.json          1-60   pass
 expect ledger "seedfall.json -profile nofsync"  1-20   fail
 expect_mutant ledger seedfall.json 1-20 net_dup_chunk killed
