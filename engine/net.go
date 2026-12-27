@@ -329,18 +329,25 @@ func (n *network) write(inst *instance, id int32, data []byte) int32 {
 	if ep.wrShut {
 		return codePipe
 	}
-	if ep.peer.gone {
+	if n.closeArrived(ep) {
 		return n.brokenWrite(ep)
 	}
-	if len(data) == 0 {
-		return 0
+	if len(data) > 0 && !ep.peer.gone {
+		n.send(ep, chunkData, data)
 	}
-	n.send(ep, chunkData, data)
 	return int32(len(data))
 }
 
+func (n *network) closeArrived(ep *endpoint) bool {
+	if !ep.peer.gone || len(ep.inbox) == 0 {
+		return false
+	}
+	end := ep.inbox[len(ep.inbox)-1]
+	return end.kind != chunkData && end.at <= n.w.now
+}
+
 func (n *network) brokenWrite(ep *endpoint) int32 {
-	if ep.rstSeen || (len(ep.inbox) > 0 && ep.inbox[len(ep.inbox)-1].kind == chunkEOF) {
+	if ep.rstSeen || ep.inbox[len(ep.inbox)-1].kind == chunkEOF {
 		return codePipe
 	}
 	ep.rstSeen = true

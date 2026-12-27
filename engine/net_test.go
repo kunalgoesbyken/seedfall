@@ -201,3 +201,50 @@ func TestAResetIsReportedOnceThenWritesGetEPIPE(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteLearnsOfAPeerCloseOnlyWhenItArrives(t *testing.T) {
+	cases := []struct {
+		name   string
+		peer   func(f *netFixture)
+		before int32
+		after  int32
+	}{
+		{"clean close", func(f *netFixture) { f.w.net.close(f.server, f.peer) }, 1, codePipe},
+		{"crash", func(f *netFixture) { f.w.net.drop(f.server) }, 1, codeReset},
+		{"half close", func(f *netFixture) { f.w.net.shutdown(f.server, f.peer, shutWrite) }, 1, 1},
+	}
+	for _, c := range cases {
+		f := connected(t, Range{ms(3), ms(3)})
+		c.peer(f)
+		if got := f.w.net.write(f.client, f.conn, []byte("x")); got != c.before {
+			t.Errorf("%s: write while the news is in flight = %d, want %d", c.name, got, c.before)
+		}
+		f.w.now += int64(ms(3))
+		if got := f.w.net.write(f.client, f.conn, []byte("x")); got != c.after {
+			t.Errorf("%s: write after the news arrives = %d, want %d", c.name, got, c.after)
+		}
+	}
+}
+
+func TestWriteDoesNotLearnOfACrashAcrossAPartition(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	heal := f.w.now + int64(time.Second)
+	f.w.applyNetFault(Fault{Kind: FaultPartition, Side: []string{"server"}, Until: Duration(heal)})
+	f.w.net.drop(f.server)
+	f.w.now += int64(time.Second) / 2
+	if got := f.w.net.write(f.client, f.conn, []byte("x")); got != 1 {
+		t.Fatalf("write across the partition after the peer crashed = %d, want it accepted", got)
+	}
+	f.w.now = heal + int64(ms(1))
+	if got := f.w.net.write(f.client, f.conn, []byte("x")); got != codeReset {
+		t.Fatalf("write after the held reset arrives = %d, want codeReset", got)
+	}
+}
+
+func TestWriteToALocallyClosedConnectionFailsAtOnce(t *testing.T) {
+	f := connected(t, Range{ms(3), ms(3)})
+	f.w.net.close(f.client, f.conn)
+	if got := f.w.net.write(f.client, f.conn, []byte("x")); got != codeBadFD {
+		t.Fatalf("write on a closed handle = %d, want codeBadFD", got)
+	}
+}

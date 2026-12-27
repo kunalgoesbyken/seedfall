@@ -122,10 +122,13 @@ func TestResetBreaksConnectionsWithoutClosingListeners(t *testing.T) {
 	if got := f.w.net.write(f.server, f.peer, buf); got != codePipe {
 		t.Fatalf("write on the reset node after its read reported the reset = %d, want codePipe", got)
 	}
-	if got := f.w.net.write(f.client, f.conn, buf); got != codeReset {
-		t.Fatalf("peer write after the reset = %d, want codeReset", got)
+	if got := f.w.net.write(f.client, f.conn, buf); got != int32(len(buf)) {
+		t.Fatalf("peer write before the reset arrives = %d, want it accepted", got)
 	}
 	f.w.now += int64(ms(3))
+	if got := f.w.net.write(f.client, f.conn, buf); got != codeReset {
+		t.Fatalf("peer write after the reset arrives = %d, want codeReset", got)
+	}
 	if got := f.w.net.read(f.client, f.conn, buf); got != codeReset {
 		t.Fatalf("peer read after the reset = %d, want codeReset", got)
 	}
@@ -143,6 +146,7 @@ func TestResetBreaksConnectionsWaitingToBeAccepted(t *testing.T) {
 		t.Fatalf("reset %d connections, want the open one and the one waiting in the backlog", got)
 	}
 	buf := make([]byte, 8)
+	f.w.now += int64(ms(3))
 	if got := f.w.net.write(f.client, waiting, buf); got != codeReset {
 		t.Fatalf("write on a reset backlog connection = %d, want codeReset", got)
 	}
