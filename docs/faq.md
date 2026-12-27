@@ -53,7 +53,7 @@ Neither touches your source, `go.mod`, `go.sum` or module cache. Instead of `net
 
 ## What can't seedfall test?
 
-The README has a short version of this list under [When it's not a fit](../README.md#when-its-not-a-fit). The full list:
+The README has a short version of this list under [Limits](../README.md#limits). The full list:
 
 - **Code that does not build for `wasip1`.** There is no cgo (Go code that calls C). Dependencies that need `mmap` or `flock` work through `compat_overlay`, but files named `_linux.go` and code that uses other unix calls still need a hand-written stand-in. Libraries that need cgo, such as RocksDB bindings or `mattn/go-sqlite3`, cannot run.
 - **Time-based preemption.** seedfall counts function calls instead of time. A goroutine that spins is interrupted after about four million calls. A loop that makes no function call is interrupted only with `preempt.loops`. Even then the runtime switches goroutines only when a function is entered, so a call-free loop keeps the node's other goroutines from running until it makes a call.
