@@ -119,8 +119,8 @@ func TestCloseDeliversEOFAfterData(t *testing.T) {
 	if got := f.w.net.read(f.server, f.peer, buf); got != codeEOF {
 		t.Fatalf("read after data = %d, want codeEOF", got)
 	}
-	if got := f.w.net.write(f.server, f.peer, []byte("x")); got != codeReset {
-		t.Fatalf("write to a closed peer = %d, want codeReset", got)
+	if got := f.w.net.write(f.server, f.peer, []byte("x")); got != codePipe {
+		t.Fatalf("write to a peer that closed = %d, want codePipe", got)
 	}
 }
 
@@ -173,5 +173,31 @@ func TestEmptyWriteStillReportsAClosedConnection(t *testing.T) {
 	f.w.net.close(f.client, f.conn)
 	if got := f.w.net.write(f.client, f.conn, nil); got != codeBadFD {
 		t.Fatalf("empty write on a closed handle = %d, want codeBadFD", got)
+	}
+}
+
+func TestAResetIsReportedOnceThenWritesGetEPIPE(t *testing.T) {
+	buf := make([]byte, 4)
+	cases := []struct {
+		name string
+		do   func(f *netFixture)
+		want []int32
+	}{
+		{"a write reports it, then EPIPE", func(f *netFixture) {}, []int32{codeReset, codePipe, codePipe}},
+		{"a read reports it, every write after it is EPIPE", func(f *netFixture) { f.w.net.read(f.client, f.conn, buf) }, []int32{codePipe, codePipe}},
+	}
+	for _, c := range cases {
+		f := connected(t, Range{ms(1), ms(1)})
+		f.w.net.drop(f.server)
+		f.w.now += int64(ms(1))
+		c.do(f)
+		for i, want := range c.want {
+			if got := f.w.net.write(f.client, f.conn, buf); got != want {
+				t.Errorf("%s: write %d = %d, want %d", c.name, i, got, want)
+			}
+		}
+		if got := f.w.net.read(f.client, f.conn, buf); got != codeReset {
+			t.Errorf("%s: read after the writes = %d, want codeReset", c.name, got)
+		}
 	}
 }

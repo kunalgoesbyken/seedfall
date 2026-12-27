@@ -119,8 +119,8 @@ func TestResetBreaksConnectionsWithoutClosingListeners(t *testing.T) {
 	if got := f.w.net.read(f.server, f.peer, buf); got != codeReset {
 		t.Fatalf("read on the reset node = %d, want codeReset at once", got)
 	}
-	if got := f.w.net.write(f.server, f.peer, buf); got != codeReset {
-		t.Fatalf("write on the reset node = %d, want codeReset", got)
+	if got := f.w.net.write(f.server, f.peer, buf); got != codePipe {
+		t.Fatalf("write on the reset node after its read reported the reset = %d, want codePipe", got)
 	}
 	if got := f.w.net.write(f.client, f.conn, buf); got != codeReset {
 		t.Fatalf("peer write after the reset = %d, want codeReset", got)

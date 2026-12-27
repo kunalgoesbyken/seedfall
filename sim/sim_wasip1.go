@@ -244,9 +244,6 @@ func closedErr(err error) error {
 	if errors.Is(err, os.ErrClosed) {
 		return net.ErrClosed
 	}
-	if errors.Is(err, syscall.EIO) {
-		return syscall.ECONNRESET
-	}
 	return err
 }
 

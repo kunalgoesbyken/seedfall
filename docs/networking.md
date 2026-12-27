@@ -42,6 +42,7 @@ Both options behave the same way:
 - Every dial takes its own port from the same range, so an accepted connection's `RemoteAddr()` is the dialer's real address and matches the dialer's `LocalAddr()`. Under `net_overlay` an address is the node's IP from the simulated `/etc/hosts`, such as `10.77.0.2:49152`. Through `sim` it is the node name, such as `client:49152`.
 - `CloseWrite` sends EOF to the peer after the data already written, and the other direction keeps working. Writing after `CloseWrite` fails with `EPIPE`. `CloseRead` makes every later read return EOF.
 - A write of zero bytes sends nothing and returns 0, so the peer's read keeps waiting instead of seeing EOF. A zero-byte UDP datagram is real and arrives.
+- A reset, from a crashed peer or a `net_reset` fault, reaches your code as `ECONNRESET` through `net_overlay` and `sim` alike, so `errors.Is(err, syscall.ECONNRESET)` works on a read, a write or a `net.OpError`. As on Linux, the first read or write that sees the reset fails with `ECONNRESET` and later writes fail with `EPIPE`, and a write to a peer that closed cleanly fails with `EPIPE`.
 
 ## UDP
 
