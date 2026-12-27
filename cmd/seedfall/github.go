@@ -17,7 +17,7 @@ const defaultCommentMarker = "seedfall"
 func cmdGitHub(args []string) error {
 	fs := newFlags("report github")
 	path := fs.String("report", defaultReport, "triage report written by seedfall run -report")
-	output := fs.String("output", os.Getenv("GITHUB_OUTPUT"), "file to append failing-seed and findings to (default: $GITHUB_OUTPUT, or print them)")
+	output := fs.String("output", "", "file to append failing-seed and findings to (default: $GITHUB_OUTPUT, or print them)")
 	md := fs.String("md", "", "also write the pull request comment's Markdown to this file, for a job summary or report comment -body")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -47,11 +47,12 @@ func cmdGitHub(args []string) error {
 		seed = strconv.FormatUint(s, 10)
 	}
 	lines := fmt.Sprintf("failing-seed=%s\nfindings=%d\n", seed, len(rep.Findings))
-	if *output == "" {
+	target := envDefault(fs, "output", *output, "GITHUB_OUTPUT")
+	if target == "" {
 		fmt.Print(lines)
 		return nil
 	}
-	f, err := os.OpenFile(*output, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(target, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}

@@ -120,6 +120,37 @@ func TestNotifyPostsNewFindingsOnce(t *testing.T) {
 	}
 }
 
+func TestNotifyTakesTheWebhookFromTheEnvironmentUnlessTheFlagIsGiven(t *testing.T) {
+	path, _ := writeTestReport(t)
+	var viaEnv, viaFlag atomic.Int32
+	env := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { viaEnv.Add(1) }))
+	defer env.Close()
+	flagged := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { viaFlag.Add(1) }))
+	defer flagged.Close()
+	t.Setenv("SEEDFALL_WEBHOOK", env.URL+"/SECRET")
+	t.Setenv("GITHUB_OUTPUT", "/runner/output")
+	if err := cmdNotify([]string{"-report", path, "-history", filepath.Join(t.TempDir(), "a.jsonl")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdNotify([]string{"-report", path, "-history", filepath.Join(t.TempDir(), "b.jsonl"), "-webhook", flagged.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if viaEnv.Load() != 1 || viaFlag.Load() != 1 {
+		t.Fatalf("posts via the environment %d, via the flag %d, want 1 each", viaEnv.Load(), viaFlag.Load())
+	}
+	s, err := surface()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range s.Commands {
+		for _, f := range c.Flags {
+			if strings.Contains(f.Default, "SECRET") || strings.Contains(f.Default, "/runner/output") {
+				t.Errorf("%s -%s shows an environment value as its default: %q", c.Command, f.Name, f.Default)
+			}
+		}
+	}
+}
+
 func TestIssueFilesOnlyFindingsWithoutAnOpenIssue(t *testing.T) {
 	path, _ := writeTestReport(t)
 	log := filepath.Join(t.TempDir(), "gh.log")

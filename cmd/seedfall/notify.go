@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -29,7 +28,7 @@ func cmdNotify(args []string) error {
 	fs := newFlags("report notify")
 	path := fs.String("report", defaultReport, "triage report written by seedfall run -report")
 	history := fs.String("history", "", "run history (default: .seedfall/history.jsonl next to the report's config)")
-	webhook := fs.String("webhook", os.Getenv("SEEDFALL_WEBHOOK"), "Slack or Discord incoming webhook URL (default: $SEEDFALL_WEBHOOK)")
+	webhook := fs.String("webhook", "", "Slack or Discord incoming webhook URL (default: $SEEDFALL_WEBHOOK)")
 	link := fs.String("link", "", "URL to put in the message, for example the CI run")
 	dry := fs.Bool("dry-run", false, "print the message instead of posting it")
 	if err := parseFlags(fs, args); err != nil {
@@ -54,10 +53,11 @@ func cmdNotify(args []string) error {
 		fmt.Println(text)
 		return nil
 	}
-	if *webhook == "" {
+	target := envDefault(fs, "webhook", *webhook, "SEEDFALL_WEBHOOK")
+	if target == "" {
 		return errors.New("no webhook: pass -webhook or set SEEDFALL_WEBHOOK")
 	}
-	if err := report.Post(*webhook, text); err != nil {
+	if err := report.Post(target, text); err != nil {
 		return err
 	}
 	for _, f := range alerts {
