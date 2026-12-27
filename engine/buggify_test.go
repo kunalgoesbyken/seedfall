@@ -159,6 +159,7 @@ func TestQuietForSaturatesInsteadOfWrapping(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := &world{cfg: &Config{}, now: tt.now, quietUntil: tt.prior, trace: &tracer{}}
+			w.net = newNetwork(w)
 			w.quietFor(inst, tt.d)
 			if w.quietUntil != tt.want {
 				t.Fatalf("quietUntil %d, want %d", w.quietUntil, tt.want)
