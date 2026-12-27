@@ -32,7 +32,7 @@ func cmdInspect(args []string) error {
 	node := fs.String("node", "", "only inspect this node")
 	cat := fs.String("cat", "", "print the durable content of this file, as text or a hex dump")
 	out := fs.String("out", "", "export each node's durable disk image into this directory")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *cat != "" && *out != "" {

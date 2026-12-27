@@ -106,7 +106,7 @@ func cmdTraceGrep(args []string) error {
 	fs.IntVar(&a.Limit, "limit", defaultLogLimit, "most matches to show, the first ones")
 	fs.BoolVar(&a.NetTrace, "net-trace", false, "also trace every connection, message sent and message read")
 	jsonOut := fs.Bool("json", false, "print the result as one JSON object")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	a.Seed, a.Context = *seed, around

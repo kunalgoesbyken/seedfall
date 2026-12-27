@@ -55,7 +55,7 @@ func cmdMutate(args []string) error {
 	fs.BoolVar(&a.App, "app", false, "mutate the node packages' source instead of the simulated disk, network and clock")
 	fs.IntVar(&a.Mutants, "mutants", defaultAppMutants, "with -app, how many source mutants to pick from the first seed")
 	fs.StringVar(&a.Markdown, "md", "", "write a Markdown table of the mutants to this file, for a pull request or job summary")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := checkMutants(a.Mutants, flagSet(fs, "mutants"), a.App); err != nil {

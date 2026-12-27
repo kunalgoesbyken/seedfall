@@ -19,7 +19,7 @@ func cmdGitHub(args []string) error {
 	path := fs.String("report", defaultReport, "triage report written by seedfall run -report")
 	output := fs.String("output", os.Getenv("GITHUB_OUTPUT"), "file to append failing-seed and findings to (default: $GITHUB_OUTPUT, or print them)")
 	md := fs.String("md", "", "also write the pull request comment's Markdown to this file, for a job summary or report comment -body")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	rep, err := report.Load(*path)
@@ -69,7 +69,7 @@ func cmdComment(args []string) error {
 	marker := fs.String("marker", defaultCommentMarker, "name of the comment to update; use one per job in a matrix")
 	link := fs.String("link", "", "URL to put in the comment, for example the CI run")
 	dry := fs.Bool("dry-run", false, "print the comment instead of posting it")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *bodyFile != "" && flagSet(fs, "report") {

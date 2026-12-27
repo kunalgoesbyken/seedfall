@@ -22,7 +22,7 @@ func cmdCause(args []string) error {
 	points := fs.Int("points", defaultPoints, "evenly spaced moments to branch from, in addition to every fault")
 	branches := fs.Int("branches", defaultBranches, "alternate futures run from each moment")
 	jobs := fs.Int("j", runtime.NumCPU(), "parallel runs")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := checkJobs(*jobs); err != nil {

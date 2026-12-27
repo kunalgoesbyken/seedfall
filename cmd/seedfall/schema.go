@@ -38,7 +38,7 @@ type surfaceView struct {
 
 func cmdSchema(args []string) error {
 	fs := newFlags("schema")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	out, err := surface()

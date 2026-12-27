@@ -109,7 +109,7 @@ func cmdEnv(args []string) error {
 		fmt.Fprintf(fs.Output(), "usage: seedfall env [-j N]\n\n%s\n\nflags:\n", envHelp)
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := checkJobs(*jobs); err != nil {

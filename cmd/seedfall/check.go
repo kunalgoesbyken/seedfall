@@ -97,7 +97,7 @@ func cmdCheck(args []string) error {
 	path := fs.String("history", "", "history file written by run, replay or shrink, for example .seedfall/seed-4.history.jsonl")
 	model := fs.String("model", engine.DefaultConfig().Checker.Model, "model to check the history against: "+strings.Join(engine.Models(), ", "))
 	timeline := fs.String("timeline", "", "where to write the HTML timeline on a violation (default: the history file with .html)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *path == "" {

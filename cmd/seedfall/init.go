@@ -121,7 +121,7 @@ func cmdInit(args []string) error {
 		a.Nodes = append(a.Nodes, s)
 		return nil
 	})
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	v, err := runInit(a)

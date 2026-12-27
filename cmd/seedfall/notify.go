@@ -32,7 +32,7 @@ func cmdNotify(args []string) error {
 	webhook := fs.String("webhook", os.Getenv("SEEDFALL_WEBHOOK"), "Slack or Discord incoming webhook URL (default: $SEEDFALL_WEBHOOK)")
 	link := fs.String("link", "", "URL to put in the message, for example the CI run")
 	dry := fs.Bool("dry-run", false, "print the message instead of posting it")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	rep, err := report.Load(*path)
@@ -75,7 +75,7 @@ func cmdIssue(args []string) error {
 	path := fs.String("report", defaultReport, "triage report written by seedfall run -report")
 	repo := fs.String("repo", "", "GitHub repository to file issues in, as owner/name")
 	dry := fs.Bool("dry-run", false, "print each issue instead of filing it")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if !*dry || *repo != "" {

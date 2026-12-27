@@ -75,7 +75,7 @@ func cmdFaults(args []string) error {
 		a.Add = append(a.Add, f)
 		return nil
 	})
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	a.Seed = *seed

@@ -38,7 +38,7 @@ func cmdShrink(args []string) error {
 	jobs := fs.Int("j", runtime.NumCPU(), "candidate schedules run at once; the result is the same for any value")
 	budget := fs.String("budget", "", "stop after this many runs (300) or this much wall-clock time (10m) and keep the smallest schedule so far")
 	faultsFile := fs.String("faults", "", "fault schedule to shrink, for a failure found by seedfall explore (default: the seed's own faults)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	conf := ca.ref().String()

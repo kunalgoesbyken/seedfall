@@ -87,7 +87,7 @@ func cmdFindings(args []string) error {
 	fs.StringVar(&a.History, "history", "", "run history (default: .seedfall/history.jsonl next to the report's config)")
 	fs.StringVar(&a.Status, "status", "", "only findings with these statuses, comma separated: new, ongoing, regressed, resolved, not seen")
 	jsonOut := fs.Bool("json", false, "print the findings as one JSON object")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	out, err := findings(a)

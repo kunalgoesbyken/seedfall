@@ -106,7 +106,7 @@ func cmdLogs(args []string) error {
 	to := fs.String("to", "", "only lines at or before this virtual time")
 	jsonOut := fs.Bool("json", false, "print one JSON object per line, with slog JSON output parsed into fields")
 	netTrace := fs.Bool("net-trace", false, "also trace every connection, message sent and message read")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	filter, err := newLogFilter(*node, *grep, *from, *to)
