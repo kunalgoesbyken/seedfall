@@ -27,6 +27,7 @@ const (
 	eventSize        = 32
 	errnoSuccess     = 0
 	errnoConnRefused = 14
+	errnoConnReset   = 15
 	errnoFault       = 21
 	errnoIO          = 29
 	errnoNoSpace     = 51
@@ -292,7 +293,7 @@ func (f *netFile) readResult(n int32) (int, fsapi.Errno) {
 	case codeEOF:
 		return 0, 0
 	case codeReset:
-		return 0, fsapi.EIO
+		return f.sockErr(errnoConnReset)
 	case codeRefused:
 		return f.sockErr(errnoConnRefused)
 	case codeBadFD:
@@ -316,7 +317,9 @@ func (f *netFile) Write(buf []byte) (int, fsapi.Errno) {
 		code = f.call("net_write", f.w.net.write(f.inst, f.id, data))
 	}
 	switch code {
-	case codeReset, codeNoDest:
+	case codeReset:
+		return f.sockErr(errnoConnReset)
+	case codeNoDest:
 		return 0, fsapi.EIO
 	case codePipe:
 		return f.sockErr(errnoPipe)

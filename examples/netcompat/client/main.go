@@ -79,6 +79,9 @@ func streamOnce(round int) bool {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(time.Second))
 	request := fmt.Sprintf("round %d", round)
+	if _, err := io.WriteString(conn, ""); err != nil {
+		return false
+	}
 	if _, err := io.WriteString(conn, request); err != nil {
 		return false
 	}

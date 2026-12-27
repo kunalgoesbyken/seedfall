@@ -142,13 +142,15 @@ Every network fault is directional underneath: it decides what happens to traffi
 | clog `jam` | accepted only after the clog lifts | held, delivered after the clog lifts | none, only timeouts |
 | clog `slow` | accepted `clog_delay` later when the slow direction points at the listener | arrives `clog_delay` later, in order | none |
 
+A dial into a `jam` clog returns a connected socket at once, and the server accepts the connection only after the clog lifts, so the program's first read or write is what waits. A connect timeout, such as `net.DialTimeout`, a dial context or `Dialer.Timeout`, never fires for a jam, and the code a program runs when its dial times out is not reached. This is a known limit. Making the dial wait would change the timing of every run that dials into a jam, and `sim.Dial` has no timeout to give it, so it is left as it is for now.
+
 A clog targets one of four shapes, chosen at random: one link in one direction (`n1 -> n2`), or a node's inbound, outbound, or inbound and outbound traffic. A one-way partition, where `n1` can hear `n2` but `n2` cannot hear `n1`, is a `stop` clog on one link or an outbound clog on one node. Faults stack: a slow clog over a partition adds its delay to the held traffic.
 
 Partition topologies follow Jepsen's nemeses. `half` is the original random split and stays the default, so existing seeds keep their schedules. `majority` needs at least 3 nodes and `majorities_ring` at least 4, workload included; the config is rejected otherwise. A ring partition is written as overlapping groups, and two nodes can talk only if some group holds both.
 
 A slowdown by factor F stretches everything the node waits for: its timers and sleeps take F times as long, every message it sends or receives takes F times its latency, and a goroutine that spins is parked F times as long. The node still reads the true time, so it sees its own timeouts fire late, the way an overloaded machine does. CPU work between two waits stays free, as it is for every node in seedfall.
 
-`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once.
+`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once. Traffic that a partition or a clog was holding, and connections a `jam` clog had not yet accepted, arrive one latency after the heal, in order, as if the fault had ended at that moment. Messages a `slow` clog or a slow node already delayed keep their delay, the same as when the fault ends on its own, and a timer that started during a slowdown still runs its stretched time.
 
 In a fault schedule, the new kinds look like this:
 

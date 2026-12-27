@@ -119,13 +119,16 @@ func TestResetBreaksConnectionsWithoutClosingListeners(t *testing.T) {
 	if got := f.w.net.read(f.server, f.peer, buf); got != codeReset {
 		t.Fatalf("read on the reset node = %d, want codeReset at once", got)
 	}
-	if got := f.w.net.write(f.server, f.peer, buf); got != codeReset {
-		t.Fatalf("write on the reset node = %d, want codeReset", got)
+	if got := f.w.net.write(f.server, f.peer, buf); got != codePipe {
+		t.Fatalf("write on the reset node after its read reported the reset = %d, want codePipe", got)
 	}
-	if got := f.w.net.write(f.client, f.conn, buf); got != codeReset {
-		t.Fatalf("peer write after the reset = %d, want codeReset", got)
+	if got := f.w.net.write(f.client, f.conn, buf); got != int32(len(buf)) {
+		t.Fatalf("peer write before the reset arrives = %d, want it accepted", got)
 	}
 	f.w.now += int64(ms(3))
+	if got := f.w.net.write(f.client, f.conn, buf); got != codeReset {
+		t.Fatalf("peer write after the reset arrives = %d, want codeReset", got)
+	}
 	if got := f.w.net.read(f.client, f.conn, buf); got != codeReset {
 		t.Fatalf("peer read after the reset = %d, want codeReset", got)
 	}
@@ -143,6 +146,7 @@ func TestResetBreaksConnectionsWaitingToBeAccepted(t *testing.T) {
 		t.Fatalf("reset %d connections, want the open one and the one waiting in the backlog", got)
 	}
 	buf := make([]byte, 8)
+	f.w.now += int64(ms(3))
 	if got := f.w.net.write(f.client, waiting, buf); got != codeReset {
 		t.Fatalf("write on a reset backlog connection = %d, want codeReset", got)
 	}
@@ -275,5 +279,94 @@ func TestSlowClogAddsItsDelayToHeldTraffic(t *testing.T) {
 	f.w.net.write(f.client, f.conn, []byte("x"))
 	if got, want := f.w.net.endpoint(f.server, f.peer).inbox[0].at, heal+int64(ms(32)); got != want {
 		t.Fatalf("held and slowed message arrives at %s, want %s", time.Duration(got), time.Duration(want))
+	}
+}
+
+func arrivals(ep *endpoint) []int64 {
+	var out []int64
+	for _, c := range ep.inbox {
+		out = append(out, c.at)
+	}
+	return out
+}
+
+func TestHealReleasesTrafficHeldByAFault(t *testing.T) {
+	sec, milli := int64(time.Second), int64(time.Millisecond)
+	until := Duration(30 * time.Second)
+	partition := Fault{Kind: FaultPartition, Side: []string{"client"}, Until: until}
+	slow := Fault{Kind: FaultClog, From: "client", To: "server", Mode: ClogSlow, Delay: ms(50), Until: until}
+	cases := []struct {
+		name   string
+		fault  Fault
+		writes []int64
+		healAt int64
+		want   []int64
+	}{
+		{"a heal releases held traffic and what follows it", partition, []int64{5 * sec, 6 * sec}, 6 * sec, []int64{6*sec + milli, 6*sec + milli}},
+		{"the natural end still holds until the fault ends", partition, []int64{5 * sec, 31 * sec}, 0, []int64{30*sec + milli, 31*sec + milli}},
+		{"a heal with nothing held changes nothing", Fault{}, []int64{5 * sec}, 6 * sec, []int64{5*sec + milli}},
+		{"a slow clog keeps its delay, as when it ends by itself", slow, []int64{5 * sec}, 6 * sec, []int64{5*sec + 51*milli}},
+	}
+	for _, c := range cases {
+		f := connected(t, Range{ms(1), ms(1)})
+		f.w.now = 5 * sec
+		if c.fault.Kind != "" {
+			f.w.applyNetFault(c.fault)
+		}
+		for _, at := range c.writes {
+			f.w.now = at
+			if at == c.healAt {
+				f.w.healNetwork()
+			}
+			f.w.net.write(f.client, f.conn, []byte("x"))
+		}
+		if got := arrivals(f.w.net.endpoint(f.server, f.peer)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: arrivals %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestHealKeepsOrderAndWakesTheReceiver(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(9)})
+	f.w.now = int64(5 * time.Second)
+	f.w.applyNetFault(Fault{Kind: FaultPartition, Side: []string{"client"}, Until: Duration(30 * time.Second)})
+	f.w.net.write(f.client, f.conn, []byte("early"))
+	f.w.applyNetFault(Fault{Kind: FaultPartition, Side: []string{"nobody"}, Until: Duration(40 * time.Second)})
+	for range 20 {
+		f.w.net.write(f.client, f.conn, []byte("x"))
+	}
+	f.server.wakeAt = never
+	heal := int64(6 * time.Second)
+	f.w.now = heal
+	f.w.healNetwork()
+	got := arrivals(f.w.net.endpoint(f.server, f.peer))
+	for i, at := range got {
+		if at < heal+int64(ms(1)) || at > heal+int64(ms(9)) || (i > 0 && at < got[i-1]) {
+			t.Fatalf("released chunk %d arrives at %s after the heal at %s, want it in order within the latency range: %v", i, time.Duration(at), time.Duration(heal), got)
+		}
+	}
+	if f.server.wakeAt != got[0] {
+		t.Fatalf("receiver wakes at %s, want the first released arrival %s", time.Duration(f.server.wakeAt), time.Duration(got[0]))
+	}
+	f.w.net.write(f.client, f.conn, []byte("after"))
+	if last := arrivals(f.w.net.endpoint(f.server, f.peer)); last[len(last)-1] < got[len(got)-1] {
+		t.Fatalf("a chunk sent after the heal arrives at %s, before the last released one at %s", time.Duration(last[len(last)-1]), time.Duration(got[len(got)-1]))
+	}
+}
+
+func TestHealReleasesAJammedAccept(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	l := f.w.net.listeners["server:7000"]
+	f.w.applyNetFault(Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam, Until: Duration(f.w.now + int64(time.Hour))})
+	f.w.net.dial(f.client, "server:7000")
+	f.server.wakeAt = never
+	f.w.now += int64(time.Second)
+	f.w.healNetwork()
+	want := f.w.now + int64(ms(1))
+	if got := l.backlog[0].acceptAt; got != want || f.server.wakeAt != want {
+		t.Fatalf("jammed connection is accepted at %s and wakes the listener at %s, want %s", time.Duration(got), time.Duration(f.server.wakeAt), time.Duration(want))
+	}
+	if f.w.now = want; f.w.net.accept(f.server, l.id) < 0 {
+		t.Fatal("the released connection cannot be accepted")
 	}
 }
