@@ -20,17 +20,13 @@ const (
 //go:embed comment.md.tmpl
 var commentPage string
 
-var commentTmpl = template.Must(template.New("comment").Funcs(template.FuncMap{"percent": Percent, "code": code}).Parse(commentPage))
+var commentTmpl = template.Must(template.New("comment").Funcs(template.FuncMap{"percent": Percent, "code": Code}).Parse(commentPage))
 
 var annotateData = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
 
 var annotateProperty = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
 
 var attentionOrder = []Status{StatusRegressed, StatusNew, StatusOngoing}
-
-func code(s string) string {
-	return "`" + strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "`", "'") + "`"
-}
 
 type Annotation struct {
 	File    string

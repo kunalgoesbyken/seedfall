@@ -104,10 +104,29 @@ func TestIssueMarkdownAndHTMLCopyButton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"**assert · client**", "seedfall replay -c seedfall.json -seed 3", "Example seeds: 3, 9", "crash server", "| seedfall | v9.9.9 |", "| commit | abc123 |", ".seedfall/failures/seedfall-seed-3"} {
+	for _, want := range []string{"`assert · client`", "seedfall replay -c seedfall.json -seed 3", "Example seeds: 3, 9", "crash server", "| seedfall | v9.9.9 |", "| commit | abc123 |", ".seedfall/failures/seedfall-seed-3"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("issue markdown lacks %q:\n%s", want, md)
 		}
+	}
+	hostile := r.Findings[0]
+	example := *hostile.Example
+	hostile.Example = &example
+	hostile.Key = "property · boom\n# injected @everyone"
+	hostile.Example.Reason = "boom\n# injected heading\n[click](http://evil)"
+	hostile.Example.Trace = []string{"ok", "```", "![x](http://evil/p.png) @everyone"}
+	hostile.Example.Faults = []string{"crash server", "````"}
+	md, err = r.IssueMarkdown(hostile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"seedfall found `property · boom # injected @everyone` in", "> `boom # injected heading [click](http://evil)`", "````\nok\n```\n![x](http://evil/p.png) @everyone\n````\n", "`````\ncrash server\n````\n`````\n"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("hostile issue markdown lacks %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "\n# injected") || strings.Contains(md, "\n[click]") {
+		t.Errorf("guest text broke out of the body:\n%s", md)
 	}
 	if IssueTitle(r.Findings[0]) != "seedfall finding: assert · client" {
 		t.Errorf("title %q", IssueTitle(r.Findings[0]))
