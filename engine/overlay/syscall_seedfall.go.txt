@@ -39,6 +39,7 @@ const (
 	seedfallLockRetry   = 1000000
 	seedfallBadFile     = 1
 	seedfallBadAddress  = 2
+	seedfallInvalid     = 4
 )
 
 type seedfallLock struct {
@@ -72,6 +73,8 @@ func seedfallErr(code uint32) error {
 		return EBADF
 	case seedfallBadAddress:
 		return EFAULT
+	case seedfallInvalid:
+		return EINVAL
 	}
 	return EIO
 }

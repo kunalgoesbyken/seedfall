@@ -71,20 +71,23 @@ type DirState struct {
 }
 
 type Disk struct {
-	Node    string      `json:"node"`
-	Strict  bool        `json:"strict_dirs"`
-	Torn    bool        `json:"torn_writes"`
-	Reorder bool        `json:"reorder_writes"`
-	FSModel string      `json:"fs_model,omitempty"`
-	Bytes   int64       `json:"disk_bytes,omitempty"`
-	Used    int64       `json:"used_bytes"`
-	Dirs    []DirState  `json:"dirs"`
-	Files   []FileState `json:"files"`
-	Ghosts  []FileState `json:"ghosts,omitempty"`
+	Node      string      `json:"node"`
+	Strict    bool        `json:"strict_dirs"`
+	Torn      bool        `json:"torn_writes"`
+	Reorder   bool        `json:"reorder_writes"`
+	FSModel   string      `json:"fs_model,omitempty"`
+	Bytes     int64       `json:"disk_bytes,omitempty"`
+	Used      int64       `json:"used_bytes"`
+	Dirs      []DirState  `json:"dirs"`
+	Files     []FileState `json:"files"`
+	Ghosts    []FileState `json:"ghosts,omitempty"`
+	GhostDirs []DirState  `json:"ghost_dirs,omitempty"`
 }
 
 func (d Disk) AfterCrash() ([]DirState, []FileState) {
 	dirs := slices.DeleteFunc(slices.Clone(d.Dirs), func(s DirState) bool { return !s.Durable })
+	dirs = append(dirs, d.GhostDirs...)
+	slices.SortFunc(dirs, func(a, b DirState) int { return strings.Compare(a.Path, b.Path) })
 	files := slices.DeleteFunc(slices.Clone(d.Files), func(f FileState) bool { return !f.EntryDurable })
 	files = append(files, d.Ghosts...)
 	slices.SortFunc(files, func(a, b FileState) int { return strings.Compare(a.Path, b.Path) })
@@ -166,10 +169,21 @@ func (m *memFS) snapshot(node string) Disk {
 		d.Files = append(d.Files, fileState(p, m.files[p], m.entryDurable(p, m.files[p])))
 	}
 	if m.ns != nil {
+		for _, p := range sortedKeys(m.ns.dirs) {
+			if _, live := m.dirs[p]; !live && m.ns.reachable(p) {
+				d.GhostDirs = append(d.GhostDirs, DirState{Path: p, Durable: true})
+			}
+		}
 		for _, p := range sortedKeys(m.ns.files) {
 			if in := m.ns.files[p]; m.files[p] != in && m.ns.reachable(p) {
 				d.Ghosts = append(d.Ghosts, fileState(p, in, true))
 			}
+		}
+		return d
+	}
+	for _, p := range sortedKeys(m.files) {
+		if old := m.files[p].shadows; old != nil && old.path == p && !m.files[p].synced {
+			d.Ghosts = append(d.Ghosts, fileState(p, old.in, true))
 		}
 	}
 	return d

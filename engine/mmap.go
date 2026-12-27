@@ -19,6 +19,7 @@ const (
 	mmapBadFile
 	mmapFault
 	mmapIOError
+	mmapInvalid
 )
 
 type mapping struct {
@@ -37,20 +38,45 @@ type dirtyPage struct {
 	data []byte
 }
 
-func (m *memFS) inodeOf(ino uint64) (*inode, string, bool) {
-	for _, p := range sortedKeys(m.files) {
-		if in := m.files[p]; in.ino == ino {
-			return in, p, true
-		}
+type openInode struct {
+	in   *inode
+	path string
+	refs int
+}
+
+func (m *memFS) pin(f *memFile) {
+	if m.opened == nil {
+		m.opened = map[uint64]*openInode{}
 	}
-	return nil, "", false
+	o := m.opened[f.in.ino]
+	if o == nil {
+		o = &openInode{in: f.in, path: f.path}
+		m.opened[f.in.ino] = o
+	}
+	o.refs++
+	f.pinned = true
+}
+
+func (m *memFS) unpin(f *memFile) {
+	if !f.pinned {
+		return
+	}
+	f.pinned = false
+	o := m.opened[f.in.ino]
+	if o.refs--; o.refs == 0 {
+		delete(m.opened, f.in.ino)
+	}
 }
 
 func (m *memFS) mmap(mem api.Memory, ino uint64, ptr, size uint32, off int64, flags int32) int32 {
-	in, p, ok := m.inodeOf(ino)
+	o, ok := m.opened[ino]
 	if !ok {
 		return mmapBadFile
 	}
+	if off < 0 || off%pageSize != 0 {
+		return mmapInvalid
+	}
+	in, p := o.in, o.path
 	m.call("mmap", p, int64(size))
 	buf, ok := mem.Read(ptr, size)
 	if !ok {

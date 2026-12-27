@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tetratelabs/wazero/api"
+	fsapi "github.com/tetratelabs/wazero/experimental/sys"
 )
 
 type fakeMemory struct {
@@ -272,7 +273,8 @@ func TestTruncateClearsMappedPagesPastTheNewSize(t *testing.T) {
 	}
 }
 
-func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
+func shimGuest(t *testing.T, pkg string) string {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("builds a wasip1 guest against the syscall overlay")
 	}
@@ -285,14 +287,19 @@ func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wasm := filepath.Join(dir, "shimguest.wasm")
-	build := exec.Command("go", "build", "-overlay", overlay, "-o", wasm, "./testdata/shimguest")
+	wasm := filepath.Join(dir, "guest.wasm")
+	build := exec.Command("go", "build", "-overlay", overlay, "-o", wasm, pkg)
 	build.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build guest: %v\n%s", err, out)
 	}
+	return wasm
+}
+
+func runShimGuest(t *testing.T, wasm string, args ...string) {
+	t.Helper()
 	cfg := defaultConfig()
-	cfg.Workload = NodeSpec{Name: "client", Wasm: wasm}
+	cfg.Workload = NodeSpec{Name: "client", Wasm: wasm, Args: args}
 	cfg.Duration = Duration(time.Second)
 	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
@@ -304,6 +311,17 @@ func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
 	t.Cleanup(func() { r.rt.Close(context.Background()) })
 	if res := r.Run(1, nil); res.Failed {
 		t.Fatalf("guest failed: %s\n%s", res.Reason, strings.Join(res.Trace, "\n"))
+	}
+}
+
+func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
+	runShimGuest(t, shimGuest(t, "./testdata/shimguest"))
+}
+
+func TestGuestDiskSemantics(t *testing.T) {
+	wasm := shimGuest(t, "./testdata/diskguest")
+	for _, name := range []string{"readdir", "rename", "size", "mmap"} {
+		t.Run(name, func(t *testing.T) { runShimGuest(t, wasm, name) })
 	}
 }
 
@@ -326,5 +344,81 @@ func TestWidenFollowsRenamedImports(t *testing.T) {
 	})
 	if widened, err := widen(p, nil); err != nil || len(widened) != 1 {
 		t.Fatalf("widened %d files, err %v, want the renamed import found", len(widened), err)
+	}
+}
+
+func TestMmapFindsTheOpenFileWhateverHappenedToItsName(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(t *testing.T, m *memFS, f *memFile)
+		off    int64
+		want   int32
+	}{
+		{"still linked", func(*testing.T, *memFS, *memFile) {}, 0, mmapOK},
+		{"unlinked", func(_ *testing.T, m *memFS, _ *memFile) { m.Unlink("f") }, 0, mmapOK},
+		{"replaced by a rename", func(t *testing.T, m *memFS, _ *memFile) {
+			open(t, m, "g", rw)
+			m.Rename("g", "f")
+		}, 0, mmapOK},
+		{"renamed away", func(_ *testing.T, m *memFS, _ *memFile) { m.Rename("f", "h") }, 0, mmapOK},
+		{"unlinked with another link left", func(_ *testing.T, m *memFS, _ *memFile) {
+			m.Link("f", "l")
+			m.Unlink("f")
+		}, 0, mmapOK},
+		{"closed", func(_ *testing.T, _ *memFS, f *memFile) { f.Close() }, 0, mmapBadFile},
+		{"an aligned offset", func(*testing.T, *memFS, *memFile) {}, pageSize, mmapOK},
+		{"an aligned offset past the end", func(*testing.T, *memFS, *memFile) {}, 10 * pageSize, mmapOK},
+		{"a negative offset", func(*testing.T, *memFS, *memFile) {}, -pageSize, mmapInvalid},
+		{"an offset of -1", func(*testing.T, *memFS, *memFile) {}, -1, mmapInvalid},
+		{"an unaligned offset", func(*testing.T, *memFS, *memFile) {}, 100, mmapInvalid},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := testFS()
+			f := open(t, m, "f", rw)
+			write(t, f, strings.Repeat("a", 2*pageSize))
+			fsync(t, f)
+			tc.change(t, m, f)
+			mem := &fakeMemory{b: make([]byte, pageSize)}
+			if got := m.mmap(mem, f.in.ino, 0, pageSize, tc.off, mmapShared|mmapWritable); got != tc.want {
+				t.Fatalf("mmap = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMsyncAndMunmapWorkOnAnUnlinkedFile(t *testing.T) {
+	m := testFS()
+	mem := &fakeMemory{b: make([]byte, pageSize)}
+	f, ptr := mapFile(t, m, mem, "f", mmapShared|mmapWritable)
+	m.Unlink("f")
+	mem.b[0] = 'S'
+	if code := m.msync(ptr, pageSize, msyncSync); code != mmapOK {
+		t.Fatalf("msync = %d", code)
+	}
+	if f.in.durable[0] != 'S' {
+		t.Fatalf("durable byte %q after msync", f.in.durable[0])
+	}
+	if code := m.munmap(ptr); code != mmapOK || len(m.maps) != 0 {
+		t.Fatalf("munmap = %d with %d mappings left", code, len(m.maps))
+	}
+}
+
+func TestOpenFilesAreTrackedUntilTheLastCloseAndIgnoreOtherClosers(t *testing.T) {
+	m := testFS()
+	first, second := open(t, m, "f", rw), open(t, m, "f", rw)
+	dir := open(t, m, ".", fsapi.O_RDONLY)
+	if len(m.opened) != 1 || m.opened[first.in.ino].refs != 2 {
+		t.Fatalf("opened = %v, want one inode with two references", m.opened)
+	}
+	first.Close()
+	first.Close()
+	dir.Close()
+	if m.opened[second.in.ino] == nil || m.opened[second.in.ino].refs != 1 {
+		t.Fatalf("a repeated close or a directory close changed the count: %v", m.opened)
+	}
+	second.Close()
+	if len(m.opened) != 0 {
+		t.Fatalf("opened = %v after every close", m.opened)
 	}
 }

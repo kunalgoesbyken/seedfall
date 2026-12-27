@@ -17,6 +17,7 @@ import (
 
 const (
 	pageSize     = 4096
+	maxFileSize  = 1 << 30
 	maxSymlinks  = 40
 	relatimeSpan = int64(24 * time.Hour)
 )
@@ -36,11 +37,17 @@ type pendingWrite struct {
 	clip     bool
 }
 
+type replacement struct {
+	path string
+	in   *inode
+}
+
 type inode struct {
 	ino     uint64
 	data    []byte
 	durable []byte
 	synced  bool
+	shadows *replacement
 	pending []pendingWrite
 	target  string
 	nlink   uint64
@@ -65,6 +72,7 @@ type memFS struct {
 	diskFull      func(path string, kept, size int)
 	capacity      int64
 	noSpace       bool
+	tooBig        bool
 	weaken        Mutation
 	onWeakened    func()
 	special       func(string) (fsapi.File, fsapi.Errno, bool)
@@ -74,6 +82,7 @@ type memFS struct {
 	files         map[string]*inode
 	dirs          map[string]uint64
 	ns            *namespace
+	opened        map[uint64]*openInode
 	maps          []*mapping
 	crashDirty    []dirtyPage
 }
@@ -197,6 +206,7 @@ func (m *memFS) OpenFile(p string, flag fsapi.Oflag, _ fs.FileMode) (fsapi.File,
 		m.logNS(nsOp{kind: nsCreate, path: p, in: in})
 	}
 	f := &memFile{fs: m, path: p, in: in, append: flag&fsapi.O_APPEND != 0, sync: flag&(fsapi.O_SYNC|fsapi.O_DSYNC) != 0}
+	m.pin(f)
 	if flag&fsapi.O_TRUNC != 0 {
 		f.Truncate(0)
 	}
@@ -313,12 +323,17 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 		return fsapi.ENOENT
 	}
 	if in, ok := m.files[from]; ok {
+		if _, isDir := m.dirs[to]; isDir {
+			return fsapi.EISDIR
+		}
 		replaced, exists := m.files[to]
 		if exists && replaced == in {
 			return 0
 		}
 		m.renameNotDurable(from, to)
+		in.shadows = nil
 		if exists {
+			in.shadows = replaced.restorable(to)
 			replaced.nlink--
 		}
 		delete(m.files, from)
@@ -329,6 +344,12 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 	ino, ok := m.dirs[from]
 	if !ok {
 		return fsapi.ENOENT
+	}
+	if errno := m.dirRenameBlocked(from, to); errno != 0 {
+		return errno
+	}
+	if from == to {
+		return 0
 	}
 	m.logNS(nsOp{kind: nsRename, path: from, to: to})
 	ns := m.ns
@@ -341,6 +362,34 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 		}
 	}
 	delete(m.dirs, from)
+	return 0
+}
+
+func (in *inode) restorable(p string) *replacement {
+	switch {
+	case in.synced:
+		return &replacement{p, in}
+	case in.shadows != nil && in.shadows.path == p:
+		return in.shadows
+	}
+	return nil
+}
+
+func (m *memFS) dirRenameBlocked(from, to string) fsapi.Errno {
+	switch {
+	case from == "." || to == ".":
+		return fsapi.EINVAL
+	case from == to:
+		return 0
+	case strings.HasPrefix(to, from+"/"):
+		return fsapi.EINVAL
+	}
+	if _, isFile := m.files[to]; isFile {
+		return fsapi.ENOTDIR
+	}
+	if len(m.children(to)) > 0 {
+		return fsapi.ENOTEMPTY
+	}
 	return 0
 }
 
@@ -474,8 +523,15 @@ func (m *memFS) crashLoose(r *rand.Rand, c crashModel, hit map[*inode]Damage) {
 		if d, ok := in.recover(r, c, at); ok {
 			hit[in] = d
 		}
-		if !in.synced {
-			delete(m.files, p)
+		if in.synced {
+			continue
+		}
+		delete(m.files, p)
+		if old := in.shadows; old != nil && old.path == p {
+			m.files[p] = old.in
+			if d, ok := old.in.recover(r, c, at); ok {
+				hit[old.in] = d
+			}
 		}
 	}
 }
@@ -742,7 +798,8 @@ type memFile struct {
 	off     int64
 	append  bool
 	sync    bool
-	dirRead int
+	pinned  bool
+	dirLast string
 }
 
 func (f *memFile) IsDir() (bool, fsapi.Errno) { return f.in == nil, 0 }
@@ -778,6 +835,9 @@ func (f *memFile) Pread(buf []byte, off int64) (int, fsapi.Errno) {
 	if f.in == nil {
 		return 0, fsapi.EISDIR
 	}
+	if off < 0 {
+		return 0, fsapi.EINVAL
+	}
 	if now := f.fs.clock(); f.in.atime <= f.in.mtime || now-f.in.atime >= relatimeSpan {
 		f.in.atime = now
 	}
@@ -803,7 +863,7 @@ func (f *memFile) Pread(buf []byte, off int64) (int, fsapi.Errno) {
 func (f *memFile) Seek(offset int64, whence int) (int64, fsapi.Errno) {
 	if f.in == nil {
 		if offset == 0 && whence == io.SeekStart {
-			f.dirRead = 0
+			f.dirLast = ""
 			return 0, 0
 		}
 		return 0, fsapi.EINVAL
@@ -827,11 +887,14 @@ func (f *memFile) Readdir(n int) ([]fsapi.Dirent, fsapi.Errno) {
 	if f.in != nil {
 		return nil, fsapi.ENOTDIR
 	}
-	names := f.fs.children(f.path)[f.dirRead:]
+	names := f.fs.children(f.path)
+	names = names[sort.Search(len(names), func(i int) bool { return path.Base(names[i]) > f.dirLast }):]
 	if n > 0 && n < len(names) {
 		names = names[:n]
 	}
-	f.dirRead += len(names)
+	if len(names) > 0 {
+		f.dirLast = path.Base(names[len(names)-1])
+	}
 	out := make([]fsapi.Dirent, 0, len(names))
 	for _, p := range names {
 		st, _ := f.fs.stat("path_stat", p, false)
@@ -853,6 +916,9 @@ func (f *memFile) Pwrite(buf []byte, off int64) (int, fsapi.Errno) {
 	f.fs.call("fd_write", f.path, int64(len(buf)))
 	if f.in == nil {
 		return 0, fsapi.EISDIR
+	}
+	if errno := f.fs.checkWrite(off, len(buf)); errno != 0 {
+		return 0, errno
 	}
 	if f.fs.writeFails != nil {
 		if errno := f.fs.writeFails(f.path); errno != 0 {
@@ -887,6 +953,21 @@ func (m *memFS) noSpaceLeft() fsapi.Errno {
 	return fsapi.EIO
 }
 
+func (m *memFS) fileTooBig() fsapi.Errno {
+	m.tooBig = true
+	return fsapi.EIO
+}
+
+func (m *memFS) checkWrite(off int64, n int) fsapi.Errno {
+	switch {
+	case off < 0:
+		return fsapi.EINVAL
+	case m.capacity <= 0 && off > maxFileSize-int64(n):
+		return m.fileTooBig()
+	}
+	return 0
+}
+
 func (m *memFS) used() int64 {
 	seen := map[*inode]bool{}
 	var total int64
@@ -901,8 +982,13 @@ func (m *memFS) used() int64 {
 
 func (f *memFile) Truncate(size int64) fsapi.Errno {
 	f.fs.call("fd_truncate", f.path, size)
-	if f.in == nil {
+	switch {
+	case f.in == nil:
 		return fsapi.EISDIR
+	case size < 0:
+		return fsapi.EINVAL
+	case size > maxFileSize:
+		return f.fs.fileTooBig()
 	}
 	return f.record(pendingWrite{off: size, truncate: true})
 }
@@ -983,6 +1069,7 @@ func (f *memFile) persist() {
 	}
 	in.pending = nil
 	in.synced = true
+	in.shadows = nil
 	in.saved = [2]int64{in.atime, in.mtime}
 }
 
@@ -1065,7 +1152,11 @@ func (in *inode) rewrite(dirty []int64) {
 }
 
 func (f *memFile) Datasync() fsapi.Errno { return f.Sync() }
-func (f *memFile) Close() fsapi.Errno    { return 0 }
+
+func (f *memFile) Close() fsapi.Errno {
+	f.fs.unpin(f)
+	return 0
+}
 
 func (f *memFile) Utimens(atim, mtim int64) fsapi.Errno {
 	if f.in != nil {

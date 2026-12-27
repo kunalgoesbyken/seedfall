@@ -11,7 +11,9 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
-var fileCalls = []string{"fd_write", "fd_pwrite", "fd_read"}
+const errnoFileTooBig = 22
+
+var fileCalls = []string{"fd_write", "fd_pwrite", "fd_read", "fd_filestat_set_size", "fd_allocate"}
 
 func reportNoSpace(ctx context.Context, rt wazero.Runtime, b wazero.HostModuleBuilder) error {
 	plain := rt.NewHostModuleBuilder(wasi_snapshot_preview1.ModuleName)
@@ -30,12 +32,14 @@ func reportNoSpace(ctx context.Context, rt wazero.Runtime, b wazero.HostModuleBu
 		b.NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(func(ctx context.Context, m api.Module, stack []uint64) {
 			w := worldOf(ctx)
 			fs := w.instance(ctx).node.fs
-			fs.noSpace, w.net.errno = false, 0
+			fs.noSpace, fs.tooBig, w.net.errno = false, false, 0
 			write.Call(ctx, m, stack)
 			switch {
 			case stack[0] != errnoIO:
 			case fs.noSpace:
 				stack[0] = errnoNoSpace
+			case fs.tooBig:
+				stack[0] = errnoFileTooBig
 			case w.net.errno != 0:
 				stack[0] = w.net.errno
 			}
