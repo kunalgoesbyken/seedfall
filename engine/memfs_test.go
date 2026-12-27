@@ -2,6 +2,8 @@ package engine
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"maps"
 	"math/rand/v2"
 	"slices"
@@ -320,5 +322,80 @@ func TestReaddirListsChildrenSorted(t *testing.T) {
 	}
 	if want := []string{"a", "b", "c", "dir"}; !slices.Equal(names, want) {
 		t.Fatalf("readdir = %v, want %v", names, want)
+	}
+}
+
+func TestReaddirCursorSurvivesChangesBetweenPages(t *testing.T) {
+	names := func(f *memFile, n int) []string {
+		entries, errno := f.Readdir(n)
+		if errno != 0 {
+			t.Fatal(errno)
+		}
+		out := []string{}
+		for _, e := range entries {
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	unlink := func(m *memFS, ps ...string) {
+		for _, p := range ps {
+			if errno := m.Unlink(p); errno != 0 {
+				t.Fatal(errno)
+			}
+		}
+	}
+	tests := []struct {
+		name   string
+		change func(m *memFS)
+		first  []string
+		rest   []string
+	}{
+		{"nothing changes", func(*memFS) {}, []string{"a", "b", "c"}, []string{"d", "e", "f", "g"}},
+		{"listed entries are deleted", func(m *memFS) { unlink(m, "a", "b", "c") }, []string{"a", "b", "c"}, []string{"d", "e", "f", "g"}},
+		{"everything is deleted", func(m *memFS) { unlink(m, "a", "b", "c", "d", "e", "f", "g") }, []string{"a", "b", "c"}, []string{}},
+		{"unlisted entries are deleted", func(m *memFS) { unlink(m, "d", "f") }, []string{"a", "b", "c"}, []string{"e", "g"}},
+		{"an entry is created before the cursor", func(m *memFS) { open(t, m, "0", rw) }, []string{"a", "b", "c"}, []string{"d", "e", "f", "g"}},
+		{"an entry is created after the cursor", func(m *memFS) { open(t, m, "z", rw) }, []string{"a", "b", "c"}, []string{"d", "e", "f", "g", "z"}},
+		{"an entry is renamed past the cursor", func(m *memFS) { m.Rename("a", "h") }, []string{"a", "b", "c"}, []string{"d", "e", "f", "g", "h"}},
+	}
+	for _, tc := range tests {
+		m := testFS()
+		for _, p := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+			open(t, m, p, rw)
+		}
+		dir := open(t, m, ".", fsapi.O_RDONLY)
+		if got := names(dir, 3); !slices.Equal(got, tc.first) {
+			t.Fatalf("%s: first page %v, want %v", tc.name, got, tc.first)
+		}
+		tc.change(m)
+		if got := names(dir, 100); !slices.Equal(got, tc.rest) {
+			t.Fatalf("%s: rest %v, want %v", tc.name, got, tc.rest)
+		}
+		if _, errno := dir.Seek(0, io.SeekStart); errno != 0 {
+			t.Fatal(errno)
+		}
+		if got, want := names(dir, 100), names(open(t, m, ".", fsapi.O_RDONLY), 100); !slices.Equal(got, want) {
+			t.Fatalf("%s: a rewind lists %v, want %v", tc.name, got, want)
+		}
+	}
+}
+
+func TestReaddirHostCallsDoNotDependOnTheCursor(t *testing.T) {
+	m := testFS()
+	for _, p := range []string{"a", "b", "c"} {
+		open(t, m, p, rw)
+	}
+	var calls []string
+	m.observe = func(op, p string, arg int64) { calls = append(calls, fmt.Sprintf("%s %s %d", op, p, arg)) }
+	dir := open(t, m, ".", fsapi.O_RDONLY)
+	calls = nil
+	for range 2 {
+		if _, errno := dir.Readdir(2); errno != 0 {
+			t.Fatal(errno)
+		}
+	}
+	want := []string{"fd_readdir . 2", "path_stat a 0", "path_stat b 0", "fd_readdir . 2", "path_stat c 0"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("host calls = %v, want %v", calls, want)
 	}
 }

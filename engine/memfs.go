@@ -742,7 +742,7 @@ type memFile struct {
 	off     int64
 	append  bool
 	sync    bool
-	dirRead int
+	dirLast string
 }
 
 func (f *memFile) IsDir() (bool, fsapi.Errno) { return f.in == nil, 0 }
@@ -803,7 +803,7 @@ func (f *memFile) Pread(buf []byte, off int64) (int, fsapi.Errno) {
 func (f *memFile) Seek(offset int64, whence int) (int64, fsapi.Errno) {
 	if f.in == nil {
 		if offset == 0 && whence == io.SeekStart {
-			f.dirRead = 0
+			f.dirLast = ""
 			return 0, 0
 		}
 		return 0, fsapi.EINVAL
@@ -827,11 +827,14 @@ func (f *memFile) Readdir(n int) ([]fsapi.Dirent, fsapi.Errno) {
 	if f.in != nil {
 		return nil, fsapi.ENOTDIR
 	}
-	names := f.fs.children(f.path)[f.dirRead:]
+	names := f.fs.children(f.path)
+	names = names[sort.Search(len(names), func(i int) bool { return path.Base(names[i]) > f.dirLast }):]
 	if n > 0 && n < len(names) {
 		names = names[:n]
 	}
-	f.dirRead += len(names)
+	if len(names) > 0 {
+		f.dirLast = path.Base(names[len(names)-1])
+	}
 	out := make([]fsapi.Dirent, 0, len(names))
 	for _, p := range names {
 		st, _ := f.fs.stat("path_stat", p, false)

@@ -272,7 +272,8 @@ func TestTruncateClearsMappedPagesPastTheNewSize(t *testing.T) {
 	}
 }
 
-func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
+func shimGuest(t *testing.T, pkg string) string {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("builds a wasip1 guest against the syscall overlay")
 	}
@@ -285,14 +286,19 @@ func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wasm := filepath.Join(dir, "shimguest.wasm")
-	build := exec.Command("go", "build", "-overlay", overlay, "-o", wasm, "./testdata/shimguest")
+	wasm := filepath.Join(dir, "guest.wasm")
+	build := exec.Command("go", "build", "-overlay", overlay, "-o", wasm, pkg)
 	build.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build guest: %v\n%s", err, out)
 	}
+	return wasm
+}
+
+func runShimGuest(t *testing.T, wasm string, args ...string) {
+	t.Helper()
 	cfg := defaultConfig()
-	cfg.Workload = NodeSpec{Name: "client", Wasm: wasm}
+	cfg.Workload = NodeSpec{Name: "client", Wasm: wasm, Args: args}
 	cfg.Duration = Duration(time.Second)
 	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
@@ -304,6 +310,17 @@ func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
 	t.Cleanup(func() { r.rt.Close(context.Background()) })
 	if res := r.Run(1, nil); res.Failed {
 		t.Fatalf("guest failed: %s\n%s", res.Reason, strings.Join(res.Trace, "\n"))
+	}
+}
+
+func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
+	runShimGuest(t, shimGuest(t, "./testdata/shimguest"))
+}
+
+func TestGuestDiskSemantics(t *testing.T) {
+	wasm := shimGuest(t, "./testdata/diskguest")
+	for _, name := range []string{"readdir"} {
+		t.Run(name, func(t *testing.T) { runShimGuest(t, wasm, name) })
 	}
 }
 
