@@ -42,6 +42,7 @@ type history struct {
 	model  string
 	ops    []HistoryOp
 	owners []string
+	clock  int64
 }
 
 func (h *history) checker() checker { return checkers[h.model] }
@@ -54,7 +55,8 @@ func (h *history) call(now int64, raw []byte, owner string) (int32, error) {
 	if err := h.checker().validate(op); err != nil {
 		return -1, err
 	}
-	op.ID, op.Start, op.End = len(h.ops), now, -1
+	h.clock = max(h.clock, now)
+	op.ID, op.Start, op.End = len(h.ops), h.clock, -1
 	h.ops = append(h.ops, op)
 	h.owners = append(h.owners, owner)
 	return int32(op.ID), nil
@@ -83,7 +85,9 @@ func (h *history) complete(now int64, id int32, raw []byte, outcome int32) error
 		return nil
 	}
 	op := &h.ops[id]
-	op.End, op.Status = now, StatusInfo
+	h.clock = max(h.clock, now)
+	op.End, op.Status = h.clock, StatusInfo
+	h.clock++
 	if int(outcome) < len(outcomes) && outcome >= 0 {
 		op.Status = outcomes[outcome]
 	}
@@ -239,7 +243,9 @@ func WriteHistory(w io.Writer, ops []HistoryOp) error {
 		}
 		events = append(events, historyEvent{Type: op.Status, Process: op.Client, F: op.F, Key: op.Key, Value: value, Time: op.End, ID: op.ID})
 	}
-	slices.SortStableFunc(events, func(a, b historyEvent) int { return cmp.Compare(a.Time, b.Time) })
+	slices.SortStableFunc(events, func(a, b historyEvent) int {
+		return cmp.Or(cmp.Compare(a.Time, b.Time), cmp.Compare(boolInt(a.Type != eventInvoke), boolInt(b.Type != eventInvoke)))
+	})
 	enc := json.NewEncoder(w)
 	for i := range events {
 		events[i].Index = i

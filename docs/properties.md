@@ -215,6 +215,8 @@ if err != nil {
 - `Unknown()` means it may or may not have taken effect, such as a timeout. Unknown writes may land any time after they start; unknown reads are dropped.
 - `Failed()` means it definitely did not take effect, such as a redirect to the leader.
 
+An operation that is invoked after another one returned always counts as later, even when the virtual clock has not moved between the two, as when a node wakes on a message and sends its next request straight away. Operations invoked before the other one returned overlap it, and their order is open. In the history file, an invoke comes before a completion with the same `time`.
+
 On a violation, seedfall writes an interactive timeline to `.seedfall/seed-N.history.html`.
 
 ### Other models
