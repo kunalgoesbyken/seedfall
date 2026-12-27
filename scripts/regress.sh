@@ -374,7 +374,7 @@ expect kvlog "seedfall.fixed.json -timeout 1h" 1-20 pass
 expect kvlog "seedfall.fixed.json -rotate 4" 1-10 pass
 expect_action run-clean  passed CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=1-10 ROTATE=true CHECK=true
 expect_action run-finding failed CONFIG=examples/kvlog/seedfall.always.json SEEDS=1-10
-expect_action verify     passed COMMAND=verify CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=2-6 "EXTRA_ARGS=-seed 1 -check 2"
+expect_action verify     passed COMMAND=verify CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=2-40 "EXTRA_ARGS=-seed 1 -check 2"
 expect_action mutate     passed COMMAND=mutate CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=1-5 "EXTRA_ARGS=-only fsync_noop"
 expect_action no-config  error  CONFIG=examples/kvlog/missing.json SEEDS=1
 expect_action bad-input  error  COMMAND=verify ROTATE=true CONFIG=examples/kvlog/seedfall.fixed.json
