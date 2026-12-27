@@ -297,6 +297,8 @@ Positions in `-remove` and `-shift` always refer to the schedule as it was befor
 | `factor` is at least 1 | `slow` |
 | `op` is at least 1, a `buggify` fault names its `site`, and a `preempt` fault needs `preempt.strategy` `pct` in the config | faults that fire at a disk operation, read, buggify hit, counted call or udp datagram |
 
+A replay applies the faults in order of `at`, whatever order the file lists them in, and faults with the same `at` keep the order of the file. A schedule file must hold only keys seedfall knows: a misspelled key such as `faluts`, in the file or in a fault given to `-add`, or any text after the JSON value, is an error, so a typo cannot turn a pinned schedule into a run with no faults.
+
 Without any edit, `seedfall faults` only lists and checks the schedule, and writes it only when it came from the seed's own faults, so that there is a file to edit. Over MCP, `seedfall_faults_edit` takes the same edits as JSON ([agents.md](agents.md#tools)).
 
 A schedule file can also hold `branches`, which [`seedfall explore`](explore.md) writes for a failure it found by branching:

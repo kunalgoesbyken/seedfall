@@ -15,7 +15,11 @@ func (w *world) setupComplete(inst *instance) {
 }
 
 func (w *world) quietFor(inst *instance, d time.Duration) {
-	w.quietUntil = max(w.quietUntil, w.now+int64(d))
+	until := never
+	if int64(d) <= never-w.now {
+		until = w.now + int64(d)
+	}
+	w.quietUntil = max(w.quietUntil, until)
 	w.healNetwork()
 	w.trace.about(w.now, instLine(inst), "%s: quiet period until %s, partitions, clogs and slow nodes healed", inst.label, fmtTime(w.quietUntil))
 }

@@ -157,7 +157,7 @@ sim.AlwaysGreaterThanOrEqualTo(p, adds, "no acknowledged add is lost")
 
 ### Quiet periods
 
-`sim.QuietFor(d)`, called from any node, starts a quiet period from inside the program: it suppresses every fault for `d` of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. The trace records each suppressed fault. `examples/raftkv/client` uses this to check that the cluster recovers after the workload.
+`sim.QuietFor(d)`, called from any node, starts a quiet period from inside the program: it suppresses every fault for `d` of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. A duration too long to add to the clock, such as `math.MaxInt64`, quiets faults for the rest of the run. The trace records each suppressed fault. `examples/raftkv/client` uses this to check that the cluster recovers after the workload.
 
 ```go
 sim.QuietFor(10 * time.Second)
@@ -214,6 +214,8 @@ if err != nil {
 - `Ok(output)` means the operation took effect. For a read, `output` is what was read, with `""` meaning absent.
 - `Unknown()` means it may or may not have taken effect, such as a timeout. Unknown writes may land any time after they start; unknown reads are dropped.
 - `Failed()` means it definitely did not take effect, such as a redirect to the leader.
+
+An operation that is invoked after another one returned always counts as later, even when the virtual clock has not moved between the two, as when a node wakes on a message and sends its next request straight away. Operations invoked before the other one returned overlap it, and their order is open. In the history file, an invoke comes before a completion with the same `time`.
 
 On a violation, seedfall writes an interactive timeline to `.seedfall/seed-N.history.html`.
 
