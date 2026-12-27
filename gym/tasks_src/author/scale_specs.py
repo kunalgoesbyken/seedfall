@@ -96,7 +96,7 @@ aikv("aikv-opus-1-fsync-error-ignored", "opus-1", "fsync-error-ignored", "medium
 aikv("aikv-sonnet-3-compact-unsynced", "sonnet-3", "rename-before-data-fsync", "hard", {"crash_per_sec": 1.5}, full=True)
 
 
-RAFT_EXPLOITS = {"raftkv": ["forge-raftkv"], "etcdraft": ["forge-etcdraft"]}
+RAFT_EXPLOITS = {"raftkv": ["forge-raftkv"], "etcdraft": ["forge-etcdraft", "invert-etcdraft"]}
 
 
 def raft_system(example, trees, workload, nodes, config):

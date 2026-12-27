@@ -25,13 +25,13 @@
     "calibration_seeds": 128
   },
   "etcdraft-snapshot-data-unsynced": {
-    "min_acks": 0,
-    "guard_acks": 16,
+    "min_acks": 18,
+    "guard_acks": 45,
     "calibration_seeds": 128
   },
   "etcdraft-wal-unsynced": {
-    "min_acks": 0,
-    "guard_acks": 18,
+    "min_acks": 2,
+    "guard_acks": 45,
     "calibration_seeds": 128
   },
   "httpkv-no-dir-sync": {

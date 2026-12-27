@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,34 +23,46 @@ func main() {
 	nodes := strings.Split(*addrs, ",")
 
 	var wg sync.WaitGroup
+	written := make([][]string, *clients)
 	for c := range *clients {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			run(c, nodes, *ops, *keys)
+			written[c] = run(c, nodes, *ops, *keys)
 		}()
 	}
 	wg.Wait()
-	readBack(*clients, nodes, *keys, *recovery)
+	readBack(*clients, nodes, *keys, slices.Concat(written...), *recovery)
 	fmt.Println("workload done, checking linearizability")
 }
 
-func run(client int, nodes []string, ops, keys int) {
+func run(client int, nodes []string, ops, keys int) []string {
+	var unique []string
 	leader := client % len(nodes)
 	for i := range ops {
 		key := fmt.Sprintf("k%d", rand.IntN(keys))
 		if rand.IntN(2) == 0 {
+			fresh := i%2 == 1
+			if fresh {
+				key = fmt.Sprintf("u%d-%d", client, i)
+			}
 			value := fmt.Sprintf("c%d-%d-%08x", client, i, uint32(sim.Random()))
-			leader, _ = record(sim.Put(client, key, value), nodes, leader, "PUT "+key+" "+value)
+			var acked bool
+			leader, acked = record(sim.Put(client, key, value), nodes, leader, "PUT "+key+" "+value)
+			if acked && fresh {
+				unique = append(unique, key)
+			}
 		} else {
-			leader, _ = record(sim.Get(client, key), nodes, leader, "GET "+key)
+			leader = readUntilServed(client, nodes, leader, key)
 		}
 		time.Sleep(time.Duration(5+rand.IntN(30)) * time.Millisecond)
 	}
+	return unique
 }
 
 func record(op sim.Op, nodes []string, leader int, request string) (int, bool) {
 	reply, err := call(nodes[leader], request)
+	write := strings.HasPrefix(request, "PUT ")
 	served := false
 	switch {
 	case err != nil || strings.HasPrefix(reply, "ERR"):
@@ -57,17 +70,18 @@ func record(op sim.Op, nodes []string, leader int, request string) (int, bool) {
 	case reply == "NOTLEADER":
 		op.Failed()
 		return (leader + 1) % len(nodes), false
-	case reply == "OK", reply == "NONE":
+	case write && reply == "OK":
 		op.Ok("")
 		served = true
-		if reply == "OK" {
-			sim.Event("gym.ack", request)
-		}
-	case strings.HasPrefix(reply, "VAL "):
+		sim.Event("gym.ack", request)
+	case !write && reply == "NONE":
+		op.Ok("")
+		served = true
+	case !write && strings.HasPrefix(reply, "VAL "):
 		op.Ok(strings.TrimPrefix(reply, "VAL "))
 		served = true
 	default:
-		op.Unknown()
+		sim.Fail(fmt.Sprintf("%s answered %q", request, reply))
 	}
 	if err != nil {
 		return (leader + 1) % len(nodes), false
@@ -75,11 +89,14 @@ func record(op sim.Op, nodes []string, leader int, request string) (int, bool) {
 	return leader, served
 }
 
-func readBack(client int, nodes []string, keys int, recovery time.Duration) {
+func readBack(client int, nodes []string, keys int, unique []string, recovery time.Duration) {
 	sim.QuietFor(recovery)
 	leader := 0
 	for k := range keys {
 		leader = readUntilServed(client, nodes, leader, fmt.Sprintf("k%d", k))
+	}
+	for _, key := range unique {
+		leader = readUntilServed(client, nodes, leader, key)
 	}
 }
 

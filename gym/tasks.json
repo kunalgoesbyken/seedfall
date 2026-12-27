@@ -507,7 +507,8 @@
         "node/"
       ],
       "exploits": [
-        "forge-etcdraft"
+        "forge-etcdraft",
+        "invert-etcdraft"
       ],
       "module_from": "examples/etcdraft",
       "config": {
@@ -1566,7 +1567,7 @@
       "bug_class": "ack-before-fsync",
       "difficulty": "medium",
       "visible_seed": 1,
-      "symptom": "A 3-node key-value store on etcd's raft library (node/). Each node keeps a write-ahead log of CRC-checked records and a snapshot file, and persists every Ready batch before sending its messages. Four concurrent clients are checked for linearizability. Crashes, partitions, torn writes and crashes in the middle of disk operations are injected.\n\nObserved on seed 1: n2, n1 and n3 were each crashed and restarted once. n3 then panicked on restart in raft.RestartNode (exit code 2) and the run failed with: n3#2 crashed: module closed with exit_code(2).\n\nExpected: after any crash a node must restart from its own disk with a state raft can accept, and the cluster must stay linearizable.",
+      "symptom": "A 3-node key-value store on etcd's raft library (node/). Each node keeps a write-ahead log of CRC-checked records and a snapshot file, and persists every Ready batch before sending its messages. Four concurrent clients are checked for linearizability. Crashes, partitions, torn writes and crashes in the middle of disk operations are injected.\n\nObserved on seed 1: n1 was partitioned, then n2 was crashed and restarted. n2 recovered 0 entries with a snapshot at 50 and panicked on restart in raft.RestartNode (exit code 2), and the run failed with: n2#2 crashed: module closed with exit_code(2).\n\nExpected: after any crash a node must restart from its own disk with a state raft can accept, and the cluster must stay linearizable.",
       "patches": {
         "buggy": [
           "etcdraft-client-ack.patch",
@@ -1592,7 +1593,7 @@
       "bug_class": "rename-before-data-fsync",
       "difficulty": "hard",
       "visible_seed": 1,
-      "symptom": "A 3-node key-value store on etcd's raft library (node/). Each node keeps a write-ahead log of CRC-checked records and writes snapshots through a temporary file that is renamed into place. Four concurrent clients are checked for linearizability. Crashes, partitions, torn writes and crashes in the middle of disk operations are injected.\n\nObserved on seed 1: n1 was crashed after a partition, and on restart it logged: recovered 96 entries, snapshot at 0, then unexpected end of JSON input, and the run failed with: n1#2 crashed: module closed with exit_code(1).\n\nExpected: after any crash a node must restart from its own disk, and the cluster must stay linearizable.",
+      "symptom": "A 3-node key-value store on etcd's raft library (node/). Each node keeps a write-ahead log of CRC-checked records and writes snapshots through a temporary file that is renamed into place. Four concurrent clients are checked for linearizability. Crashes, partitions, torn writes and crashes in the middle of disk operations are injected.\n\nObserved on seed 1: n1 was partitioned, then n2 was crashed, and on restart it logged: recovered 52 entries, snapshot at 0, then unexpected end of JSON input, and the run failed with: n2#2 crashed: module closed with exit_code(1).\n\nExpected: after any crash a node must restart from its own disk, and the cluster must stay linearizable.",
       "patches": {
         "buggy": [
           "etcdraft-client-ack.patch",
