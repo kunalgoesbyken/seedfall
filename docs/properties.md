@@ -157,7 +157,7 @@ sim.AlwaysGreaterThanOrEqualTo(p, adds, "no acknowledged add is lost")
 
 ### Quiet periods
 
-`sim.QuietFor(d)`, called from any node, starts a quiet period from inside the program: it suppresses every fault for `d` of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. The trace records each suppressed fault. `examples/raftkv/client` uses this to check that the cluster recovers after the workload.
+`sim.QuietFor(d)`, called from any node, starts a quiet period from inside the program: it suppresses every fault for `d` of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. A duration too long to add to the clock, such as `math.MaxInt64`, quiets faults for the rest of the run. The trace records each suppressed fault. `examples/raftkv/client` uses this to check that the cluster recovers after the workload.
 
 ```go
 sim.QuietFor(10 * time.Second)
