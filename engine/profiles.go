@@ -38,10 +38,18 @@ func setsDigest(sets []string) string {
 }
 
 func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
+	switch {
+	case s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0:
 		return s
+	case doubleQuotable(s):
+		return `"` + s + `"`
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func doubleQuotable(s string) bool {
+	return strings.Contains(s, `\`) && !strings.Contains(s, `\\`) && !strings.HasSuffix(s, `\`) &&
+		strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || strings.ContainsRune("\"$`!%", r) }) < 0
 }
 
 func shellSafe(r rune) bool {

@@ -374,3 +374,31 @@ func TestSetFallsBackToAStringWhenTheJSONValueDoesNotFit(t *testing.T) {
 		t.Error("a word for a bool was accepted")
 	}
 }
+
+func TestShellQuoteKeepsEveryShellHonest(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"seedfall.json", "seedfall.json"},
+		{"examples/kvlog/seedfall.json", "examples/kvlog/seedfall.json"},
+		{"", "''"},
+		{"my dir/seedfall.json", "'my dir/seedfall.json'"},
+		{"it's.json", `'it'\''s.json'`},
+		{"a$b.json", "'a$b.json'"},
+		{`.\seedfall.nosync.json`, `".\seedfall.nosync.json"`},
+		{`C:\code\seedfall.json`, `"C:\code\seedfall.json"`},
+		{`C:\Program Files\x\seedfall.json`, `"C:\Program Files\x\seedfall.json"`},
+		{`C:\it's\seedfall.json`, `"C:\it's\seedfall.json"`},
+		{`\\server\share\seedfall.json`, `'\\server\share\seedfall.json'`},
+		{`C:\code\`, `'C:\code\'`},
+		{`C:\a$b\seedfall.json`, `'C:\a$b\seedfall.json'`},
+		{`C:\a b\"c".json`, `'C:\a b\"c".json'`},
+		{`C:\a!b\seedfall.json`, `'C:\a!b\seedfall.json'`},
+		{`C:\a%b%\seedfall.json`, `'C:\a%b%\seedfall.json'`},
+		{"C:\\a\nb.json", "'C:\\a\nb.json'"},
+		{"a=b\\c", `"a=b\c"`},
+	}
+	for _, tt := range tests {
+		if got := shellQuote(tt.in); got != tt.want {
+			t.Errorf("shellQuote(%q) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+}
