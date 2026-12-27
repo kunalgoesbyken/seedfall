@@ -2,7 +2,7 @@
 
 Nodes in seedfall talk over a simulated network, so seedfall can delay, drop and cut messages between them. This page explains the two ways to connect your code to it: call seedfall's `sim.Listen` and `sim.Dial`, or leave your code alone and turn on `net_overlay`. Read it when nodes cannot reach each other or you are wiring up a new project.
 
-seedfall gives every node a simulated network: ordered TCP byte streams and unordered UDP datagrams with seeded latency, per-link latency overrides, partitions that hold TCP traffic until they heal and drop UDP datagrams, one-way clogs that stop, jam or slow a link, slow nodes, and connection resets when a peer crashes or a reset fault fires. Node names are host names, so a node named `server` is reachable at `server:7000`.
+seedfall gives every node a simulated network: ordered TCP byte streams and unordered UDP datagrams with seeded latency, per-link latency overrides, partitions that hold TCP traffic until they heal and drop UDP datagrams, one-way clogs that stop, jam or slow a link, slow nodes, and connection resets when a reset fault fires. Node names are host names, so a node named `server` is reachable at `server:7000`.
 
 How each network fault behaves and how to configure it is in [faults.md](faults.md#network-faults).
 
@@ -42,7 +42,8 @@ Both options behave the same way:
 - Every dial takes its own port from the same range, so an accepted connection's `RemoteAddr()` is the dialer's real address and matches the dialer's `LocalAddr()`. Under `net_overlay` an address is the node's IP from the simulated `/etc/hosts`, such as `10.77.0.2:49152`. Through `sim` it is the node name, such as `client:49152`.
 - `CloseWrite` sends EOF to the peer after the data already written, and the other direction keeps working. Writing after `CloseWrite` fails with `EPIPE`. `CloseRead` makes every later read return EOF.
 - A write of zero bytes sends nothing and returns 0, so the peer's read keeps waiting instead of seeing EOF. A zero-byte UDP datagram is real and arrives.
-- A reset, from a crashed peer or a `net_reset` fault, reaches your code as `ECONNRESET` through `net_overlay` and `sim` alike, so `errors.Is(err, syscall.ECONNRESET)` works on a read, a write or a `net.OpError`. As on Linux, the first read or write that sees the reset fails with `ECONNRESET` and later writes fail with `EPIPE`, and a write to a peer that closed cleanly fails with `EPIPE`. A write hears that the peer closed or crashed only when its FIN or reset could have arrived: before that, including while a partition holds the news, the write succeeds and its bytes are dropped. A write on a connection you closed yourself fails at once.
+- A crashed node's open connections send EOF to their peers, the same as a clean close, and connections it had not accepted yet are reset.
+- A reset, such as one from a `net_reset` fault, reaches your code as `ECONNRESET` through `net_overlay` and `sim` alike, so `errors.Is(err, syscall.ECONNRESET)` works on a read, a write or a `net.OpError`. As on Linux, the first read or write that sees the reset fails with `ECONNRESET` and later writes fail with `EPIPE`, and a write to a peer that closed cleanly fails with `EPIPE`. A write hears that the peer closed or crashed only when its FIN or reset could have arrived: before that, including while a partition holds the news, the write succeeds and its bytes are dropped. A write on a connection you closed yourself fails at once.
 
 ## Known limit: dialing into a jam
 
