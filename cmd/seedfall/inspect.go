@@ -104,14 +104,21 @@ func printDisk(w io.Writer, d engine.Disk) {
 		mode += "; reorder_writes: " + fsModelText[d.FSModel]
 	}
 	fmt.Fprintf(w, "node %s (%s)\n", d.Node, mode)
-	if len(d.Dirs)+len(d.Files)+len(d.Ghosts) == 0 {
+	if len(d.Dirs)+len(d.Files)+len(d.Ghosts)+len(d.GhostDirs) == 0 {
 		fmt.Fprintln(w, "  empty disk")
 		return
 	}
 	fmt.Fprintf(w, "  %-*s %10s %10s  %s\n", pathWidth-2, "path", "size", "durable", "state")
 	newDiskTree(d).print(w, ".", 1)
-	if len(d.Ghosts) > 0 {
-		fmt.Fprintln(w, "  removed or renamed away, but a crash brings them back (parent directory not fsynced):")
+	if len(d.Ghosts)+len(d.GhostDirs) > 0 {
+		cause := "never-synced file renamed over them"
+		if d.Strict {
+			cause = "parent directory not fsynced"
+		}
+		fmt.Fprintf(w, "  removed or renamed away, but a crash brings them back (%s):\n", cause)
+		for _, s := range d.GhostDirs {
+			fmt.Fprintf(w, "    %-*s %10s %10s\n", pathWidth-4, s.Path+"/", "-", "-")
+		}
 		for _, f := range d.Ghosts {
 			fmt.Fprintf(w, "    %-*s %10s %10d\n", pathWidth-4, f.Path, "-", f.DurableSize)
 		}
@@ -135,7 +142,7 @@ func printTotals(w io.Writer, d engine.Disk) {
 			lost++
 		}
 	}
-	fmt.Fprintf(w, "  %d dirs, %d files: %d bytes durable, %d bytes pending, %d entries lost on crash, %d removed entries that come back\n", len(d.Dirs), len(d.Files), durable, pending, lost, len(d.Ghosts))
+	fmt.Fprintf(w, "  %d dirs, %d files: %d bytes durable, %d bytes pending, %d entries lost on crash, %d removed entries that come back\n", len(d.Dirs), len(d.Files), durable, pending, lost, len(d.Ghosts)+len(d.GhostDirs))
 	if d.Bytes > 0 {
 		fmt.Fprintf(w, "  disk_bytes: %d of %d bytes used\n", d.Used, d.Bytes)
 	}
