@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -91,5 +93,75 @@ func TestStrictDirsTornRecoveryIsAnInOrderPrefix(t *testing.T) {
 	}
 	if len(seen) != len(names)+1 {
 		t.Fatalf("recovered prefix lengths %v, want every length from 0 to %d", seen, len(names))
+	}
+}
+
+func TestInspectListsEveryEntryTheCrashBringsBack(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps func(t *testing.T, m *memFS)
+	}{
+		{"a removed directory", func(t *testing.T, m *memFS) {
+			m.Mkdir("d", 0)
+			syncDir(t, m, ".")
+			m.Rmdir("d")
+		}},
+		{"a removed directory and its removed parent", func(t *testing.T, m *memFS) {
+			m.Mkdir("p", 0)
+			m.Mkdir("p/c", 0)
+			syncDir(t, m, ".")
+			syncDir(t, m, "p")
+			m.Rmdir("p/c")
+			m.Rmdir("p")
+		}},
+		{"a directory renamed without an fsync", func(t *testing.T, m *memFS) {
+			m.Mkdir("old", 0)
+			f := open(t, m, "old/f", rw)
+			write(t, f, "x")
+			fsync(t, f)
+			syncDir(t, m, "old")
+			syncDir(t, m, ".")
+			m.Rename("old", "new")
+		}},
+		{"a directory created without an fsync", func(t *testing.T, m *memFS) {
+			m.Mkdir("d", 0)
+		}},
+		{"a removal that was fsynced", func(t *testing.T, m *memFS) {
+			m.Mkdir("d", 0)
+			syncDir(t, m, ".")
+			m.Rmdir("d")
+			syncDir(t, m, ".")
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := strictFS()
+			tc.steps(t, m)
+			snap := m.snapshot("n")
+			dirs, files := snap.AfterCrash()
+			root := filepath.Join(t.TempDir(), "disk")
+			if _, err := ExportDisks([]Disk{snap}, root); err != nil {
+				t.Fatal(err)
+			}
+			m.crash(seeded(1), crashModel{})
+			want := slices.DeleteFunc(sortedKeys(m.dirs), func(p string) bool { return p == "." })
+			var got []string
+			for _, d := range dirs {
+				got = append(got, d.Path)
+				if st, err := os.Stat(filepath.Join(root, "n", d.Path)); err != nil || !st.IsDir() {
+					t.Fatalf("export lacks the directory %s: %v", d.Path, err)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("inspect predicts directories %v, the crash leaves %v", got, want)
+			}
+			var gotFiles []string
+			for _, f := range files {
+				gotFiles = append(gotFiles, f.Path)
+			}
+			if !slices.Equal(gotFiles, sortedKeys(m.files)) && len(gotFiles)+len(m.files) > 0 {
+				t.Fatalf("inspect predicts files %v, the crash leaves %v", gotFiles, sortedKeys(m.files))
+			}
+		})
 	}
 }
