@@ -17,6 +17,7 @@ import (
 
 const (
 	pageSize     = 4096
+	maxFileSize  = 1 << 30
 	maxSymlinks  = 40
 	relatimeSpan = int64(24 * time.Hour)
 )
@@ -65,6 +66,7 @@ type memFS struct {
 	diskFull      func(path string, kept, size int)
 	capacity      int64
 	noSpace       bool
+	tooBig        bool
 	weaken        Mutation
 	onWeakened    func()
 	special       func(string) (fsapi.File, fsapi.Errno, bool)
@@ -805,6 +807,9 @@ func (f *memFile) Pread(buf []byte, off int64) (int, fsapi.Errno) {
 	if f.in == nil {
 		return 0, fsapi.EISDIR
 	}
+	if off < 0 {
+		return 0, fsapi.EINVAL
+	}
 	if now := f.fs.clock(); f.in.atime <= f.in.mtime || now-f.in.atime >= relatimeSpan {
 		f.in.atime = now
 	}
@@ -884,6 +889,9 @@ func (f *memFile) Pwrite(buf []byte, off int64) (int, fsapi.Errno) {
 	if f.in == nil {
 		return 0, fsapi.EISDIR
 	}
+	if errno := f.fs.checkWrite(off, len(buf)); errno != 0 {
+		return 0, errno
+	}
 	if f.fs.writeFails != nil {
 		if errno := f.fs.writeFails(f.path); errno != 0 {
 			f.fs.notify()
@@ -917,6 +925,21 @@ func (m *memFS) noSpaceLeft() fsapi.Errno {
 	return fsapi.EIO
 }
 
+func (m *memFS) fileTooBig() fsapi.Errno {
+	m.tooBig = true
+	return fsapi.EIO
+}
+
+func (m *memFS) checkWrite(off int64, n int) fsapi.Errno {
+	switch {
+	case off < 0:
+		return fsapi.EINVAL
+	case m.capacity <= 0 && off > maxFileSize-int64(n):
+		return m.fileTooBig()
+	}
+	return 0
+}
+
 func (m *memFS) used() int64 {
 	seen := map[*inode]bool{}
 	var total int64
@@ -931,8 +954,13 @@ func (m *memFS) used() int64 {
 
 func (f *memFile) Truncate(size int64) fsapi.Errno {
 	f.fs.call("fd_truncate", f.path, size)
-	if f.in == nil {
+	switch {
+	case f.in == nil:
 		return fsapi.EISDIR
+	case size < 0:
+		return fsapi.EINVAL
+	case size > maxFileSize:
+		return f.fs.fileTooBig()
 	}
 	return f.record(pendingWrite{off: size, truncate: true})
 }

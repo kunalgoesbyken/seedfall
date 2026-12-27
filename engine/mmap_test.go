@@ -319,7 +319,7 @@ func TestGuestSyscallShimLocksAndMaps(t *testing.T) {
 
 func TestGuestDiskSemantics(t *testing.T) {
 	wasm := shimGuest(t, "./testdata/diskguest")
-	for _, name := range []string{"readdir", "rename"} {
+	for _, name := range []string{"readdir", "rename", "size"} {
 		t.Run(name, func(t *testing.T) { runShimGuest(t, wasm, name) })
 	}
 }
