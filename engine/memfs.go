@@ -82,6 +82,7 @@ type memFS struct {
 	files         map[string]*inode
 	dirs          map[string]uint64
 	ns            *namespace
+	opened        map[uint64]*openInode
 	maps          []*mapping
 	crashDirty    []dirtyPage
 }
@@ -205,6 +206,7 @@ func (m *memFS) OpenFile(p string, flag fsapi.Oflag, _ fs.FileMode) (fsapi.File,
 		m.logNS(nsOp{kind: nsCreate, path: p, in: in})
 	}
 	f := &memFile{fs: m, path: p, in: in, append: flag&fsapi.O_APPEND != 0, sync: flag&(fsapi.O_SYNC|fsapi.O_DSYNC) != 0}
+	m.pin(f)
 	if flag&fsapi.O_TRUNC != 0 {
 		f.Truncate(0)
 	}
@@ -796,6 +798,7 @@ type memFile struct {
 	off     int64
 	append  bool
 	sync    bool
+	pinned  bool
 	dirLast string
 }
 
@@ -1149,7 +1152,11 @@ func (in *inode) rewrite(dirty []int64) {
 }
 
 func (f *memFile) Datasync() fsapi.Errno { return f.Sync() }
-func (f *memFile) Close() fsapi.Errno    { return 0 }
+
+func (f *memFile) Close() fsapi.Errno {
+	f.fs.unpin(f)
+	return 0
+}
 
 func (f *memFile) Utimens(atim, mtim int64) fsapi.Errno {
 	if f.in != nil {
