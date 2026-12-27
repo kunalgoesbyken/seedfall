@@ -36,20 +36,20 @@ func cmdHook(args []string) error {
 	if _, err := os.Stat(ref.Path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
-		return err
+		return blocked(err)
 	}
 	config := ref.String()
 	lo, hi, err := engine.ParseSeeds(seeds)
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	r, cfg, err := load(ref)
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	regs, err := replayRegressions(r, cfg, true, "", runtime.NumCPU())
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	if bad := engine.FirstFailed(regs); bad != nil {
 		fmt.Fprintf(os.Stderr, "seedfall: pinned regression %s fails again under %s: %s\nreplay: seedfall replay -c %s -seed %d -faults %s\n", bad.String(), config, bad.Result.Reason, config, bad.File.Seed, bad.Path)
@@ -66,6 +66,11 @@ func cmdHook(args []string) error {
 		os.Exit(blockStop)
 	}
 	return nil
+}
+
+func blocked(err error) error {
+	fmt.Fprintf(os.Stderr, "seedfall: the stop hook could not run its sweep, so the stop is blocked: %v\n", err)
+	return exitStatus(blockStop)
 }
 
 func hookConfig(cwd, configured string) string {
