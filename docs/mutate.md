@@ -107,4 +107,4 @@ seedfall cannot tell whether a mutated line ever ran, so a source mutant has no 
 - **SURVIVED**: every seed passed even though the operation was weakened. Either your checks miss the broken guarantee (acknowledged data loss, a duplicated request, a timeout computed from a clock that ran backwards), or your faults never hit the window where it matters. Raise `crash_per_sec` or `crash_on_io`, lengthen the run, or strengthen the invariant. `seedfall mutate` exits non-zero when any mutant survives.
 - **not exercised**: the weakened operation never ran, or had no effect in this configuration. For example, `dirsync_noop` without `strict_dirs`.
 
-The baseline must pass first; otherwise mutants would be killed by the existing bug.
+The baseline must pass first; otherwise mutants would be killed by the existing bug. That means no seed fails and no property is left never reached or never true, as `seedfall run` requires; `mutate` stops with an error naming the properties instead of printing `baseline: ... pass`. A short `-seeds` range may miss a rare property, so widen it.
