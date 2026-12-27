@@ -313,6 +313,9 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 		return fsapi.ENOENT
 	}
 	if in, ok := m.files[from]; ok {
+		if _, isDir := m.dirs[to]; isDir {
+			return fsapi.EISDIR
+		}
 		replaced, exists := m.files[to]
 		if exists && replaced == in {
 			return 0
@@ -330,6 +333,12 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 	if !ok {
 		return fsapi.ENOENT
 	}
+	if errno := m.dirRenameBlocked(from, to); errno != 0 {
+		return errno
+	}
+	if from == to {
+		return 0
+	}
 	m.logNS(nsOp{kind: nsRename, path: from, to: to})
 	ns := m.ns
 	m.ns = nil
@@ -341,6 +350,24 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 		}
 	}
 	delete(m.dirs, from)
+	return 0
+}
+
+func (m *memFS) dirRenameBlocked(from, to string) fsapi.Errno {
+	switch {
+	case from == "." || to == ".":
+		return fsapi.EINVAL
+	case from == to:
+		return 0
+	case strings.HasPrefix(to, from+"/"):
+		return fsapi.EINVAL
+	}
+	if _, isFile := m.files[to]; isFile {
+		return fsapi.ENOTDIR
+	}
+	if len(m.children(to)) > 0 {
+		return fsapi.ENOTEMPTY
+	}
 	return 0
 }
 

@@ -161,7 +161,7 @@ func renames() {
 	for i, r := range rows {
 		root := fmt.Sprintf("row%02d", i)
 		tree(root, r.setup...)
-		err := os.Rename(root+"/"+r.from, root+"/"+r.to)
+		err := syscall.Rename(root+"/"+r.from, root+"/"+r.to)
 		if r.want == nil {
 			must(err, r.name)
 		} else {
@@ -180,11 +180,11 @@ func renames() {
 	}
 	tree("viaLink", "d/", "d/f")
 	must(os.Symlink(".", "viaLink/l"), "symlink")
-	must(os.Rename("viaLink/d", "viaLink/l/d"), "rename through a link to itself")
+	must(syscall.Rename("viaLink/d", "viaLink/l/d"), "rename through a link to itself")
 	if !exists("viaLink/d/f") {
 		log.Fatal("renaming a directory onto itself through a link lost its files")
 	}
-	wantErr(os.Rename(".", "elsewhere"), syscall.EINVAL, "rename the root")
+	wantErr(syscall.Rename(".", "elsewhere"), syscall.EINVAL, "rename the root")
 }
 
 func sizes() {
@@ -238,7 +238,7 @@ func mappings() {
 	r, err := os.OpenFile("replaced", os.O_RDWR, 0)
 	must(err, "open")
 	must(os.WriteFile("other", []byte("other"), 0o644), "create other")
-	must(os.Rename("other", "replaced"), "replace")
+	must(syscall.Rename("other", "replaced"), "replace")
 	b, err = syscall.Mmap(int(r.Fd()), 0, pageSize, syscall.PROT_READ, syscall.MAP_SHARED)
 	must(err, "mmap a replaced file")
 	must(syscall.Munmap(b), "munmap")

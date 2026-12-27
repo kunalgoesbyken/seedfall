@@ -399,3 +399,69 @@ func TestReaddirHostCallsDoNotDependOnTheCursor(t *testing.T) {
 		t.Fatalf("host calls = %v, want %v", calls, want)
 	}
 }
+
+func TestRenameFollowsPosixRulesForDirectories(t *testing.T) {
+	tests := []struct {
+		name     string
+		setup    []string
+		from, to string
+		want     fsapi.Errno
+		have     []string
+		gone     []string
+	}{
+		{"same directory", []string{"d/", "d/f"}, "d", "d", 0, []string{"d", "d/f"}, nil},
+		{"same file", []string{"f"}, "f", "f", 0, []string{"f"}, nil},
+		{"into itself", []string{"a/"}, "a", "a/b", fsapi.EINVAL, []string{"a"}, []string{"a/b"}},
+		{"deep inside itself", []string{"a/", "a/x/"}, "a", "a/x/y", fsapi.EINVAL, []string{"a", "a/x"}, []string{"a/x/y"}},
+		{"name sharing a prefix", []string{"a/", "a/f", "ab/"}, "a", "ab", 0, []string{"ab/f"}, []string{"a", "a/f"}},
+		{"prefix sibling into a missing name", []string{"a/", "a/f"}, "a", "ab", 0, []string{"ab/f"}, []string{"a", "a/f"}},
+		{"onto a non-empty directory", []string{"a/", "a/f", "b/", "b/x"}, "a", "b", fsapi.ENOTEMPTY, []string{"a/f", "b/x"}, nil},
+		{"onto an empty directory", []string{"a/", "a/f", "b/"}, "a", "b", 0, []string{"b/f"}, []string{"a"}},
+		{"file onto a non-empty directory", []string{"f", "b/", "b/x"}, "f", "b", fsapi.EISDIR, []string{"f", "b/x"}, nil},
+		{"file onto an empty directory", []string{"f", "b/"}, "f", "b", fsapi.EISDIR, []string{"f", "b"}, nil},
+		{"directory onto a file", []string{"a/", "f"}, "a", "f", fsapi.ENOTDIR, []string{"a", "f"}, nil},
+		{"directory onto a symlink", []string{"a/"}, "a", "l", fsapi.ENOTDIR, []string{"a", "l"}, nil},
+		{"onto its own parent", []string{"a/", "a/b/"}, "a/b", "a", fsapi.ENOTEMPTY, []string{"a/b"}, nil},
+		{"the root as source", []string{"a/"}, ".", "x", fsapi.EINVAL, []string{"a"}, []string{"x"}},
+		{"the root as target", []string{"a/"}, "a", ".", fsapi.EINVAL, []string{"a"}, nil},
+		{"a tree moves whole", []string{"a/", "a/x/", "a/x/y", "a/z"}, "a", "m", 0, []string{"m/x/y", "m/z"}, []string{"a", "a/x/y"}},
+	}
+	for _, strict := range []bool{false, true} {
+		for _, tc := range tests {
+			m := testFS()
+			if strict {
+				m.strict()
+			}
+			if tc.name == "directory onto a symlink" {
+				m.Symlink("elsewhere", "l")
+			}
+			for _, e := range tc.setup {
+				if p, isDir := strings.CutSuffix(e, "/"); isDir {
+					m.Mkdir(p, 0)
+				} else {
+					open(t, m, p, rw)
+				}
+			}
+			logged := 0
+			if strict {
+				logged = len(m.ns.pending)
+			}
+			if got := m.Rename(tc.from, tc.to); got != tc.want {
+				t.Fatalf("strict %v, %s: errno %v, want %v", strict, tc.name, got, tc.want)
+			}
+			for _, p := range tc.have {
+				if !m.exists(p) {
+					t.Fatalf("strict %v, %s: %s is missing", strict, tc.name, p)
+				}
+			}
+			for _, p := range tc.gone {
+				if m.exists(p) {
+					t.Fatalf("strict %v, %s: %s is still there", strict, tc.name, p)
+				}
+			}
+			if strict && tc.want != 0 && len(m.ns.pending) != logged {
+				t.Fatalf("%s: a refused rename was logged as a directory operation", tc.name)
+			}
+		}
+	}
+}
