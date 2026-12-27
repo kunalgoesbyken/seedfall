@@ -35,7 +35,12 @@ FAIL
 In order, stopping at the first stage that fails:
 
 1. **Replay.** Every failing schedule you name is replayed and must pass now. Each replay runs twice and must produce identical host calls and traces, so a pass cannot be luck.
-2. **Fresh sweep.** New seeds, starting after the highest seed already known, must all pass. By default verify runs as many as needed for 95% confidence that a failure with the historical rate would have shown up: *n = ⌈ln(0.05) / ln(1 − p)⌉*, the same rule the [triage report](reports.md) uses to call a finding resolved. A finding that failed 27.5% of seeds needs 10 clean seeds; when no rate is known, verify assumes a rare failure (1%) and runs 299. `-seeds` overrides the range.
+2. **Fresh sweep.** New seeds, starting after the highest seed already known, must all pass, and every [property](properties.md) must have been reached, and shown true where it needs a witness, by at least one of them, as `seedfall run` requires. A property the fresh seeds never reached fails this row and names the property, and verify stops there; `unmet_properties` in the JSON lists them. A short `-seeds` range may miss a rare property that a longer sweep reaches, so widen the range before you read it as a bug. The smaller determinism sweep is not judged on coverage. By default verify runs as many as needed for 95% confidence that a failure with the historical rate would have shown up: *n = ⌈ln(0.05) / ln(1 − p)⌉*, the same rule the [triage report](reports.md) uses to call a finding resolved. A finding that failed 27.5% of seeds needs 10 clean seeds; when no rate is known, verify assumes a rare failure (1%) and runs 299. `-seeds` overrides the range.
+
+```
+  FAIL  fresh sweep, seeds 2-6   5 of 5 seeds pass, but 1 properties were never reached or never true: recovery found a torn tail
+  skip  determinism              an earlier check failed
+```
 3. **Determinism.** The first `-check` fresh seeds (default 10) run twice and must produce identical host calls and traces, as with `run -check`.
 4. **Mutants** (with `-mutate`). The [mutants](mutate.md) run over the fresh seeds, and every exercised mutant must still be killed. This catches a "fix" that passes by weakening the checks. With `-app-mutants N`, N [source mutants](mutate.md#source-mutants) of the node packages run too, each as a row naming its line and change, and each one that builds must be killed. If the node packages cannot be read to list the source mutants, a `source mutants` row fails the proof.
 
@@ -108,7 +113,7 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 
 | | Check | Result |
 |---|---|---|
-| pass | replay seed 1 with .seedfall/seed-1.faults.json | passes, twice, with identical host calls and traces |
+| pass | replay `seed 1 with .seedfall/seed-1.faults.json` | passes, twice, with identical host calls and traces |
 | pass | fresh sweep, seeds 2-300 | 299 of 299 pass: 95% confidence that a failure with rate >= 0.997% would have shown up |
 | pass | determinism, seeds 2-11 | every seed ran twice with identical host calls and traces |
 | pass | mutant fsync_noop | killed by seed 2 |
@@ -116,6 +121,8 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 | pass | mutant osync_ignored | not exercised |
 | pass | mutant fsync_corrupts | killed by seed 2 |
 ```
+
+Text that comes from your program, such as a failure's reason or a source mutant's change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request.
 
 ## Flags
 

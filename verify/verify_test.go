@@ -71,6 +71,17 @@ func TestProofRendering(t *testing.T) {
 			Config: "seedfall.json", Version: "v0.2.0", Command: "seedfall verify -seed 9",
 			Replays: []Replay{{Target: "seed 9", Seed: 9, Failure: bug(9, "client#1: acknowledged write lost | k3")}},
 		},
+		"sweep-unmet": {
+			Config: "seedfall.json", Version: "v0.2.0", Command: "seedfall verify -seed 9",
+			Replays: []Replay{{Target: "seed 9", Seed: 9}},
+			Sweep:   &Sweep{Seeds: "10-12", Count: 3, Passed: 3, Detectable: report.DetectableRate(3), Unmet: []string{"never runs", "ping @org/team | now"}},
+		},
+		"hostile-text": {
+			Config: "seedfall.json", Version: "v0.2.0", Command: "seedfall verify -seed 9",
+			Replays:     []Replay{{Target: "assert | a\n@everyone seed 1", Seed: 1, Failure: bug(1, "boom\n# injected\n[click](http://evil) ```` | x\t@everyone")}},
+			Mutants:     []Mutant{{Location: "server/main.go:3", Change: "a | b -> a & b", Outcome: engine.MutantSurvived}},
+			MutantError: "go list ./server:\nexit status 1",
+		},
 		"sweep-fails": {
 			Config: "seedfall.json", Version: "v0.2.0", Command: "seedfall verify -seed 9",
 			Replays: []Replay{{Target: "seed 9", Seed: 9}},
