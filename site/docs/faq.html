@@ -53,7 +53,7 @@
 </ul>
 <p>Neither touches your source, <code>go.mod</code>, <code>go.sum</code> or module cache. Instead of <code>net_overlay</code> you can call <code>sim.Listen</code> and <code>sim.Dial</code>, which fall back to <code>net.Listen</code> and <code>net.Dial</code> outside the simulator. See <a href="networking.html">networking</a> and <a href="compat.html">compat</a>.</p>
 <h2 id="what-cant-seedfall-test">What can't seedfall test?</h2>
-<p>The README has a short version of this list under <a href="https://github.com/kunalgoesbyken/seedfall/blob/main/README.md#when-its-not-a-fit" target="_blank" rel="noopener">When it's not a fit</a>. The full list:</p>
+<p>The README has a short version of this list under <a href="https://github.com/kunalgoesbyken/seedfall/blob/main/README.md#limits" target="_blank" rel="noopener">Limits</a>. The full list:</p>
 <ul>
 <li><strong>Code that does not build for <code>wasip1</code>.</strong> There is no cgo (Go code that calls C). Dependencies that need <code>mmap</code> or <code>flock</code> work through <code>compat_overlay</code>, but files named <code>_linux.go</code> and code that uses other unix calls still need a hand-written stand-in. Libraries that need cgo, such as RocksDB bindings or <code>mattn/go-sqlite3</code>, cannot run.</li>
 <li><strong>Time-based preemption.</strong> seedfall counts function calls instead of time. A goroutine that spins is interrupted after about four million calls. A loop that makes no function call is interrupted only with <code>preempt.loops</code>. Even then the runtime switches goroutines only when a function is entered, so a call-free loop keeps the node's other goroutines from running until it makes a call.</li>

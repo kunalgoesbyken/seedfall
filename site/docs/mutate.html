@@ -158,7 +158,7 @@ baseline: seeds 1-10 pass
 <li><strong>SURVIVED</strong>: every seed passed even though the operation was weakened. Either your checks miss the broken guarantee (acknowledged data loss, a duplicated request, a timeout computed from a clock that ran backwards), or your faults never hit the window where it matters. Raise <code>crash_per_sec</code> or <code>crash_on_io</code>, lengthen the run, or strengthen the invariant. <code>seedfall mutate</code> exits non-zero when any mutant survives.</li>
 <li><strong>not exercised</strong>: the weakened operation never ran, or had no effect in this configuration. For example, <code>dirsync_noop</code> without <code>strict_dirs</code>.</li>
 </ul>
-<p>The baseline must pass first; otherwise mutants would be killed by the existing bug.</p>
+<p>The baseline must pass first; otherwise mutants would be killed by the existing bug. That means no seed fails and no property is left never reached or never true, as <code>seedfall run</code> requires; <code>mutate</code> stops with an error naming the properties instead of printing <code>baseline: ... pass</code>. A short <code>-seeds</code> range may miss a rare property, so widen it.</p>
 
 <p class="foot"><a href="mutate.md" type="text/markdown">Markdown</a> · <a href="https://github.com/kunalgoesbyken/seedfall/blob/main/docs/mutate.md" target="_blank" rel="noopener">Edit on GitHub</a></p>
 </article>

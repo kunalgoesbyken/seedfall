@@ -39,7 +39,7 @@
 <tr>
 <td>Disk durability</td>
 <td><code>engine/memfs_test.go</code></td>
-<td>Synced writes survive a crash, unsynced writes and never-synced files do not, <code>O_SYNC</code> makes every write durable, an unsynced truncate is undone</td>
+<td>Synced writes survive a crash, unsynced writes and never-synced files do not, <code>O_SYNC</code> makes every write durable, an unsynced truncate is undone, and a never-synced file renamed over a synced one leaves the old file</td>
 </tr>
 <tr>
 <td>Torn writes</td>
@@ -64,7 +64,7 @@
 <tr>
 <td>File system calls</td>
 <td><code>engine/memfs_test.go</code></td>
-<td><code>OpenFile</code> flags, <code>Mkdir</code>, <code>Rename</code>, <code>Unlink</code>, <code>Rmdir</code> and <code>Readdir</code> return the POSIX errors and results</td>
+<td><code>OpenFile</code> flags, <code>Mkdir</code>, <code>Rename</code>, <code>Unlink</code>, <code>Rmdir</code> and <code>Readdir</code> return the POSIX errors and results, a directory listing survives deletes and creates between pages, directory renames refuse the cases POSIX refuses</td>
 </tr>
 <tr>
 <td><code>strict_dirs</code></td>
@@ -79,7 +79,7 @@
 <tr>
 <td>Network faults</td>
 <td><code>engine/netfaults_test.go</code></td>
-<td>Every partition topology has the promised shape (a ring gives each node a distinct majority), the default <code>half</code> topology keeps the old schedule, a one-way clog holds one direction only, <code>jam</code> accepts late without an error, <code>slow</code> adds its delay, per-link latency overrides apply one way, a reset breaks both ends, including connections waiting to be accepted, while the listener stays open, a slow node stretches its latency and timers, <code>sim.QuietFor</code> heals clogs, swizzles clog one node at a time and unclog in random order, and bad settings, including network faults on a single-node config, are rejected</td>
+<td>Every partition topology has the promised shape (a ring gives each node a distinct majority), the default <code>half</code> topology keeps the old schedule, a one-way clog holds one direction only, <code>jam</code> accepts late without an error, <code>slow</code> adds its delay, per-link latency overrides apply one way, a reset breaks both ends, including connections waiting to be accepted, while the listener stays open, a slow node stretches its latency and timers, <code>sim.QuietFor</code> heals clogs and releases the traffic they held, in order, one latency after the heal, swizzles clog one node at a time and unclog in random order, and bad settings, including network faults on a single-node config, are rejected</td>
 </tr>
 <tr>
 <td>Scheduler</td>
@@ -94,7 +94,7 @@
 <tr>
 <td>Network</td>
 <td><code>engine/net_test.go</code></td>
-<td>Messages on one connection arrive in order under random latency, reads wait for arrival, a partition holds messages until it heals, close delivers EOF after data, and a crash resets every connection</td>
+<td>Messages on one connection arrive in order under random latency, reads wait for arrival, a partition holds messages until it heals, close delivers EOF after data, an empty write sends nothing and is not EOF while an empty datagram still arrives, a crash resets every connection, and a reset is reported once as <code>ECONNRESET</code>, then writes get <code>EPIPE</code>, and a write learns that the peer closed or crashed only when the news arrives, even across a partition</td>
 </tr>
 <tr>
 <td>Linearizability</td>
@@ -177,7 +177,7 @@ bash scripts/regress.sh       # every example; takes hours
 <tr>
 <td><code>ci.yml</code></td>
 <td>every push to <code>main</code> and every pull request</td>
-<td>gofmt, <code>go vet</code>, staticcheck, govulncheck, the site checks (<code>scripts/site-check.sh</code> and an up-to-date <code>site/llms.txt</code> and <code>site/llms-full.txt</code>); <code>go test -race ./...</code> on Ubuntu, macOS and Windows; and two example sweeps through the GitHub Action with <code>-check</code></td>
+<td>gofmt, <code>go vet</code>, staticcheck, govulncheck, the site checks (<code>scripts/site-check.sh</code>, and an up-to-date <code>site/docs</code>, <code>site/sitemap.xml</code>, <code>site/llms.txt</code> and <code>site/llms-full.txt</code>), <code>goreleaser check</code>; <code>go test -race ./...</code> on Ubuntu, macOS and Windows; <code>go vet</code>, <code>go test</code> and <code>pytest</code> for <code>gym/</code>; and six example runs through the GitHub Action: four sweeps with <code>-check</code> (kvlog fixed, kvlog rewind, ledger, upgrade), one <code>verify</code> and one <code>mutate</code></td>
 </tr>
 <tr>
 <td><code>regress.yml</code></td>
@@ -191,7 +191,7 @@ bash scripts/regress.sh       # every example; takes hours
 </tr>
 </tbody>
 </table></div>
-<p>Dependabot opens weekly updates for the root module and the GitHub Actions. The examples are left alone on purpose: each pins the library version its findings were made against.</p>
+<p>Dependabot opens monthly updates for the root module and the GitHub Actions. The examples are left alone on purpose: each pins the library version its findings were made against.</p>
 
 <p class="foot"><a href="testing.md" type="text/markdown">Markdown</a> · <a href="https://github.com/kunalgoesbyken/seedfall/blob/main/docs/testing.md" target="_blank" rel="noopener">Edit on GitHub</a></p>
 </article>

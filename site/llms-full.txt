@@ -188,7 +188,7 @@ The `skills/` directory holds four skills. They follow the order of a real adopt
 
 `seedfall hook` is a small command that reads a Claude Code hook payload (JSON with `cwd` and `stop_hook_active`) from stdin. It does nothing unless `SEEDFALL_HOOK_SEEDS` is set, for example to `1-20`. It is not installed for you; you only get it by pointing your own hook setup at it.
 
-When the variable is set and `seedfall.json` exists in the payload's `cwd` (or the file named by `SEEDFALL_HOOK_CONFIG`), the command replays the [pinned regressions](verify.md#pinned-regressions), then sweeps those seeds, under the profile named by `SEEDFALL_HOOK_PROFILE` if it is set. On a failure, or a property that was never reached or never true, it prints the seed with the replay and shrink commands to stderr and exits with code 2. If `stop_hook_active` is true it exits 0 without running, so it cannot loop.
+When the variable is set and `seedfall.json` exists in the payload's `cwd` (or the file named by `SEEDFALL_HOOK_CONFIG`), the command replays the [pinned regressions](verify.md#pinned-regressions), then sweeps those seeds, under the profile named by `SEEDFALL_HOOK_PROFILE` if it is set. On a failure, or a property that was never reached or never true, it prints the seed with the replay and shrink commands to stderr and exits with code 2. A gate that cannot run does not let the stop through either: a config that does not parse or build, a bad `SEEDFALL_HOOK_SEEDS` range or a pinned regression that cannot be loaded print the error to stderr and exit with code 2 as well, because Claude Code only blocks on code 2 and treats any other code as a warning. A missing config file is not an error (the hook exits 0), and neither is an unset `SEEDFALL_HOOK_SEEDS`. If `stop_hook_active` is true it exits 0 without running, so it cannot loop.
 
 ## Docs for models
 
@@ -698,6 +698,8 @@ A shim only replaces calls that WASI can't make. Every write still goes to a fil
 
 Most libraries put their mapping code in a file constrained to unix, and it calls `unix.Mmap`, `syscall.Mmap`, `unix.Flock` or `syscall.Flock`. You don't need a shim for each one. With `compat_overlay`, seedfall adds `Mmap`, `Munmap`, `Msync`, `Mlock`, `Munlock`, `Madvise` and `Flock` to `syscall` on `wasip1`, and a matching `golang.org/x/sys/unix`. It then finds files in your dependencies that are excluded on `wasip1`, would build on Linux, and call one of those four functions, and compiles them for `wasip1`. If such a file conflicts with a stub the library already builds on `wasip1`, like `gofrs/flock`'s `flock_others.go`, the stub is removed, but only when the file declares everything the stub declares. It does not touch your own module, or a file whose name ends in `_linux`, which normally assumes much more of Linux.
 
+A mapping follows the open file, not its name, so a file that was unlinked or replaced after it was opened can still be mapped, and `Msync` and `Munmap` work on it. Mapping a descriptor that was closed returns `EBADF`, and an offset that is negative or not a multiple of 4096 returns `EINVAL`, as on Linux.
+
 A file that uses anything else missing on `wasip1`, such as `unix.Fallocate`, fails to compile and the build error names the symbol. Run `seedfall init -n` to see which dependencies are covered: every `wasip1_blockers` entry has a `shim` line naming the shim or saying `none: needs a shim`, and `compat_shims` lists every dependency `compat_overlay` will touch, including ones like `gofrs/flock` that compile but fail at run time. `init` turns on `compat_overlay` when it finds any. `flock` is held by a table inside the node's process, keyed by inode: a lock is released by `LOCK_UN`, by closing the file descriptor that holds it, or when the process dies. A blocking `Flock` retries on a virtual 1 ms sleep; because `syscall` cannot import `time`, the overlay reaches `time.Sleep` through one `go:linkname`, the only one in seedfall.
 
 ## Early writeback of mapped pages
@@ -726,7 +728,6 @@ Pebble records which manifest is current with an empty marker file. It creates t
 
 - A mapping whose bytes are only read by another process. Each node is one process, so a mapping is only ever coherent with the node's own `pwrite` calls.
 - Two mappings of one file see each other's writes only after one of the flushes above, because there is no page fault to hook.
-- Mapping a file after its last name is unlinked: `Mmap` returns `EBADF`.
 - `seedfall inspect` shows mapped writes only once they have reached the page cache, for the same reason.
 - `mremap`, and code that needs more of `syscall` or `x/sys/unix` than the functions above. The build error names what is missing.
 - Libraries seedfall doesn't have a verified shim for: `github.com/boltdb/bolt`, `github.com/hashicorp/raft-boltdb` before its `v2` (which uses bbolt), `github.com/dgraph-io/ristretto` before `v2`, and `github.com/cockroachdb/pebble` before `v2` (a `v2`-style shim made it build, but acknowledged writes were lost on restart, so it isn't shipped).
@@ -1055,7 +1056,7 @@ Neither touches your source, `go.mod`, `go.sum` or module cache. Instead of `net
 
 ## What can't seedfall test?
 
-The README has a short version of this list under [When it's not a fit](../README.md#when-its-not-a-fit). The full list:
+The README has a short version of this list under [Limits](../README.md#limits). The full list:
 
 - **Code that does not build for `wasip1`.** There is no cgo (Go code that calls C). Dependencies that need `mmap` or `flock` work through `compat_overlay`, but files named `_linux.go` and code that uses other unix calls still need a hand-written stand-in. Libraries that need cgo, such as RocksDB bindings or `mattn/go-sqlite3`, cannot run.
 - **Time-based preemption.** seedfall counts function calls instead of time. A goroutine that spins is interrupted after about four million calls. A loop that makes no function call is interrupted only with `preempt.loops`. Even then the runtime switches goroutines only when a function is entered, so a call-free loop keeps the node's other goroutines from running until it makes a call.
@@ -1225,13 +1226,15 @@ Every network fault is directional underneath: it decides what happens to traffi
 | clog `jam` | accepted only after the clog lifts | held, delivered after the clog lifts | none, only timeouts |
 | clog `slow` | accepted `clog_delay` later when the slow direction points at the listener | arrives `clog_delay` later, in order | none |
 
+A dial into a `jam` clog returns a connected socket at once, and the server accepts the connection only after the clog lifts, so the program's first read or write is what waits. A connect timeout, such as `net.DialTimeout`, a dial context or `Dialer.Timeout`, never fires for a jam, and the code a program runs when its dial times out is not reached. This is a known limit. Making the dial wait would change the timing of every run that dials into a jam, and `sim.Dial` has no timeout to give it, so it is left as it is for now.
+
 A clog targets one of four shapes, chosen at random: one link in one direction (`n1 -> n2`), or a node's inbound, outbound, or inbound and outbound traffic. A one-way partition, where `n1` can hear `n2` but `n2` cannot hear `n1`, is a `stop` clog on one link or an outbound clog on one node. Faults stack: a slow clog over a partition adds its delay to the held traffic.
 
 Partition topologies follow Jepsen's nemeses. `half` is the original random split and stays the default, so existing seeds keep their schedules. `majority` needs at least 3 nodes and `majorities_ring` at least 4, workload included; the config is rejected otherwise. A ring partition is written as overlapping groups, and two nodes can talk only if some group holds both.
 
 A slowdown by factor F stretches everything the node waits for: its timers and sleeps take F times as long, every message it sends or receives takes F times its latency, and a goroutine that spins is parked F times as long. The node still reads the true time, so it sees its own timeouts fire late, the way an overloaded machine does. CPU work between two waits stays free, as it is for every node in seedfall.
 
-`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once.
+`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once. Traffic that a partition or a clog was holding, and connections a `jam` clog had not yet accepted, arrive one latency after the heal, in order, as if the fault had ended at that moment. Messages a `slow` clog or a slow node already delayed keep their delay, the same as when the fault ends on its own, and a timer that started during a slowdown still runs its stretched time.
 
 In a fault schedule, the new kinds look like this:
 
@@ -1279,6 +1282,7 @@ Details that follow from these rules:
 - Models apply per file. Different files are independent, so an append to one file can survive while an earlier append to another is lost. ALICE records `Append -> Any op` failing on ext4 `ordered` for this reason (delayed allocation).
 - Under `ext4_ordered` a crash that keeps an overwrite past the surviving file size keeps nothing of it, because that page was never part of the file on disk.
 - A single directory operation is atomic in every model, as on btrfs. ext2 can also tear one rename so that both names or neither survive; that is not modelled.
+- Without `strict_dirs`, an entry survives a crash once its file has been fsynced. If a file that was never fsynced is renamed over one that was, a crash therefore leaves the old file at that name: the name holds the old file or the new one, never neither. The new data is still lost, so a program that skips the fsync before the rename and checks what it wrote is still caught. The `rename_not_atomic` mutant takes this guarantee away. With `strict_dirs` the old file also comes back unless the parent directory was fsynced after the rename.
 - Plain `torn_writes` without `reorder_writes` does not use `fs_model`: it keeps an in-order prefix of all pending writes.
 
 [`examples/symswap`](../examples/symswap) shows the difference. It publishes each generation by renaming a symlink over `current`, and fsyncs the new generation's file but not its directory entry first. Under `ext4_ordered` it passes, because a journal keeps directory operations in order. Under `dir_reorder` the rename can survive without the create, and `current` points at nothing.
@@ -1315,7 +1319,8 @@ Crashes, torn writes, `reorder_writes` and `fsync_eio` test what survives a cras
 
 How each one is modelled, and where it stops:
 
-- **Disk usage** is the sum of every file's size on the node. Holes left by `Truncate` or by writing past the end count in full, so sparse files use more space than on ext4 or XFS. Directories and metadata use none. A `Truncate` that grows a file is never refused.
+- **Disk usage** is the sum of every file's size on the node. Holes left by `Truncate` or by writing past the end count in full, so sparse files use more space than on ext4 or XFS. Directories and metadata use none. A `Truncate` that grows a file is never refused for lack of space, only for the size limit below.
+- **File size limit.** A file cannot grow past 1 GiB. A `Truncate`, `fallocate` or write that would reach further fails with `EFBIG`, and a negative size or offset fails with `EINVAL`, as on Linux. The limit exists because files are plain bytes in the memory of the machine running seedfall and sparse files are not modelled, so a size the guest picks would otherwise decide how much memory the run takes. A 32-bit guest cannot map or read such a file whole anyway, and none of the examples comes near it. With `disk_bytes` set, a write past the capacity fails with `ENOSPC` first. wazero has no `EFBIG` either, so seedfall rewrites the result of `fd_filestat_set_size` and `fd_allocate` in the same way as for `ENOSPC`.
 - **`ENOSPC` reaches your code as `ENOSPC`.** wazero's WASI layer has no `ENOSPC` and reports `EIO` for it, so seedfall rewrites the result of `fd_write` and `fd_pwrite` when the simulated disk was full, and `errors.Is(err, syscall.ENOSPC)` works in the guest.
 - **Read and write errors** apply to file reads and writes only. Directory listings, `stat`, `open` and `Truncate` never fail.
 - **Corrupted reads** flip one bit in the buffer of one read, as a bad cable or controller would. A checksum plus a retry handles them; a checksum alone turns them into an error.
@@ -1379,6 +1384,8 @@ Positions in `-remove` and `-shift` always refer to the schedule as it was befor
 | `node` is set | every kind except `partition` and `clog` |
 | `factor` is at least 1 | `slow` |
 | `op` is at least 1, a `buggify` fault names its `site`, and a `preempt` fault needs `preempt.strategy` `pct` in the config | faults that fire at a disk operation, read, buggify hit, counted call or udp datagram |
+
+A replay applies the faults in order of `at`, whatever order the file lists them in, and faults with the same `at` keep the order of the file. A schedule file must hold only keys seedfall knows: a misspelled key such as `faluts`, in the file or in a fault given to `-add`, or any text after the JSON value, is an error, so a typo cannot turn a pinned schedule into a run with no faults.
 
 Without any edit, `seedfall faults` only lists and checks the schedule, and writes it only when it came from the seed's own faults, so that there is a file to edit. Over MCP, `seedfall_faults_edit` takes the same edits as JSON ([agents.md](agents.md#tools)).
 
@@ -1676,7 +1683,7 @@ See [faults.md](faults.md) for every fault type.
 
 ## Network
 
-UDP sockets are queues of datagrams with their own seeded latency, sorted by arrival, so they reorder; a held link drops them rather than holding them, and `udp_loss` and `udp_dup` choices are recorded per sender datagram so they replay and shrink like the disk faults. Connections are ordered byte streams with seeded per-chunk latency. Partitions and `stop` or `jam` clogs hold traffic until they heal, `slow` clogs and slow nodes add latency, and a crashed node's connections are reset, as are a live node's when a `net_reset` fault fires. Every fault is a rule on one direction of a link, so one-way partitions fall out of the same code. Every connection is a virtual file registered with Go's own network poller, so blocking reads, deadlines and `Accept` behave exactly like `net`, and nothing polls. See [networking.md](networking.md).
+UDP sockets are queues of datagrams with their own seeded latency, sorted by arrival, so they reorder; a held link drops them rather than holding them, and `udp_loss` and `udp_dup` choices are recorded per sender datagram so they replay and shrink like the disk faults. Connections are ordered byte streams with seeded per-chunk latency. Partitions and `stop` or `jam` clogs hold traffic until they heal, `slow` clogs and slow nodes add latency, a crashed node's open connections send EOF to their peers, and a live node's connections are reset when a `net_reset` fault fires. Every fault is a rule on one direction of a link, so one-way partitions fall out of the same code. Every connection is a virtual file registered with Go's own network poller, so blocking reads, deadlines and `Accept` behave exactly like `net`, and nothing polls. See [networking.md](networking.md).
 
 ## Crashes and restarts
 
@@ -1824,7 +1831,7 @@ With the [disk faults](faults.md#disk-faults), a `^ corrupted ranges` list under
         t=5.259168049s misdirected write: [4096,5005) kept its old content on disk, and its page landed at offset 0 instead
 ```
 
-With `strict_dirs`, a file that was unlinked or renamed away while its parent directory was not fsynced is listed separately as an entry that a crash brings back. Renaming a temporary file over an existing one without fsyncing the directory shows up as the new name `NOT DURABLE` and the old content coming back.
+With `strict_dirs`, a file that was unlinked or renamed away while its parent directory was not fsynced is listed separately as an entry that a crash brings back. Renaming a temporary file over an existing one without fsyncing the directory shows up as the new name `NOT DURABLE` and the old content coming back. A directory that was removed or renamed away in the same way comes back too: it is listed with the files, under `ghost_dirs` in the MCP output, and `inspect -out` creates it. Without `strict_dirs`, a never-synced file renamed over a synced one also shows the old file coming back.
 
 The durable image is the disk a crash would leave without `torn_writes` or `reorder_writes`. With `torn_writes`, a crash can also keep an in-order prefix of the pending writes and, with `strict_dirs`, of the pending directory operations. With `reorder_writes`, what it can keep depends on `fs_model`, which the node line names: `fs_model` is also a field of the MCP inspect output, and each file reports `symlink` and `links` there. With `inspect -out`, a symlink is written as a symlink; on Windows without the privilege to create one, it is written as a file holding its target. Hard links are written as separate files.
 
@@ -2098,7 +2105,7 @@ seedfall cannot tell whether a mutated line ever ran, so a source mutant has no 
 - **SURVIVED**: every seed passed even though the operation was weakened. Either your checks miss the broken guarantee (acknowledged data loss, a duplicated request, a timeout computed from a clock that ran backwards), or your faults never hit the window where it matters. Raise `crash_per_sec` or `crash_on_io`, lengthen the run, or strengthen the invariant. `seedfall mutate` exits non-zero when any mutant survives.
 - **not exercised**: the weakened operation never ran, or had no effect in this configuration. For example, `dirsync_noop` without `strict_dirs`.
 
-The baseline must pass first; otherwise mutants would be killed by the existing bug.
+The baseline must pass first; otherwise mutants would be killed by the existing bug. That means no seed fails and no property is left never reached or never true, as `seedfall run` requires; `mutate` stops with an error naming the properties instead of printing `baseline: ... pass`. A short `-seeds` range may miss a rare property, so widen it.
 
 
 <!-- docs/networking.md -->
@@ -2107,7 +2114,7 @@ The baseline must pass first; otherwise mutants would be killed by the existing 
 
 Nodes in seedfall talk over a simulated network, so seedfall can delay, drop and cut messages between them. This page explains the two ways to connect your code to it: call seedfall's `sim.Listen` and `sim.Dial`, or leave your code alone and turn on `net_overlay`. Read it when nodes cannot reach each other or you are wiring up a new project.
 
-seedfall gives every node a simulated network: ordered TCP byte streams and unordered UDP datagrams with seeded latency, per-link latency overrides, partitions that hold TCP traffic until they heal and drop UDP datagrams, one-way clogs that stop, jam or slow a link, slow nodes, and connection resets when a peer crashes or a reset fault fires. Node names are host names, so a node named `server` is reachable at `server:7000`.
+seedfall gives every node a simulated network: ordered TCP byte streams and unordered UDP datagrams with seeded latency, per-link latency overrides, partitions that hold TCP traffic until they heal and drop UDP datagrams, one-way clogs that stop, jam or slow a link, slow nodes, and connection resets when a reset fault fires. Node names are host names, so a node named `server` is reachable at `server:7000`.
 
 How each network fault behaves and how to configure it is in [faults.md](faults.md#network-faults).
 
@@ -2146,6 +2153,13 @@ Both options behave the same way:
 - Listening or binding on port 0 picks a free port from `49152`..`65535`, in a sequence kept per node, and `Addr()` or `LocalAddr()` returns the real port.
 - Every dial takes its own port from the same range, so an accepted connection's `RemoteAddr()` is the dialer's real address and matches the dialer's `LocalAddr()`. Under `net_overlay` an address is the node's IP from the simulated `/etc/hosts`, such as `10.77.0.2:49152`. Through `sim` it is the node name, such as `client:49152`.
 - `CloseWrite` sends EOF to the peer after the data already written, and the other direction keeps working. Writing after `CloseWrite` fails with `EPIPE`. `CloseRead` makes every later read return EOF.
+- A write of zero bytes sends nothing and returns 0, so the peer's read keeps waiting instead of seeing EOF. A zero-byte UDP datagram is real and arrives.
+- A crashed node's open connections send EOF to their peers, the same as a clean close, and connections it had not accepted yet are reset.
+- A reset, such as one from a `net_reset` fault, reaches your code as `ECONNRESET` through `net_overlay` and `sim` alike, so `errors.Is(err, syscall.ECONNRESET)` works on a read, a write or a `net.OpError`. As on Linux, the first read or write that sees the reset fails with `ECONNRESET` and later writes fail with `EPIPE`, and a write to a peer that closed cleanly fails with `EPIPE`. A write hears that the peer closed or crashed only when its FIN or reset could have arrived: before that, including while a partition holds the news, the write succeeds and its bytes are dropped. A write on a connection you closed yourself fails at once.
+
+## Known limit: dialing into a jam
+
+A dial returns a connected socket at once, whatever the link looks like. When a `jam` clog holds the path, the server accepts the connection only after the clog lifts, but the dialer does not wait for that. So `net.DialTimeout`, a context deadline on a dial and `Dialer.Timeout` never fire for a jam; the program sees its first read or write wait instead. Code that handles a dial timeout is not exercised by this fault. A partition or a `stop` clog refuses the dial with `ECONNREFUSED`, which does reach the program. See [faults.md](faults.md#network-faults).
 
 ## UDP
 
@@ -2469,7 +2483,7 @@ sim.AlwaysGreaterThanOrEqualTo(p, adds, "no acknowledged add is lost")
 
 ### Quiet periods
 
-`sim.QuietFor(d)`, called from any node, starts a quiet period from inside the program: it suppresses every fault for `d` of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. The trace records each suppressed fault. `examples/raftkv/client` uses this to check that the cluster recovers after the workload.
+`sim.QuietFor(d)`, called from any node, starts a quiet period from inside the program: it suppresses every fault for `d` of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. A duration too long to add to the clock, such as `math.MaxInt64`, quiets faults for the rest of the run. The trace records each suppressed fault. `examples/raftkv/client` uses this to check that the cluster recovers after the workload.
 
 ```go
 sim.QuietFor(10 * time.Second)
@@ -2526,6 +2540,8 @@ if err != nil {
 - `Ok(output)` means the operation took effect. For a read, `output` is what was read, with `""` meaning absent.
 - `Unknown()` means it may or may not have taken effect, such as a timeout. Unknown writes may land any time after they start; unknown reads are dropped.
 - `Failed()` means it definitely did not take effect, such as a redirect to the leader.
+
+An operation that is invoked after another one returned always counts as later, even when the virtual clock has not moved between the two, as when a node wakes on a message and sends its next request straight away. Operations invoked before the other one returned overlap it, and their order is open. In the history file, an invoke comes before a completion with the same `time`.
 
 On a violation, seedfall writes an interactive timeline to `.seedfall/seed-N.history.html`.
 
@@ -2796,9 +2812,9 @@ seedfall report notify -report .seedfall/report.html -webhook "$SEEDFALL_WEBHOOK
 seedfall report issue  -report .seedfall/report.html -repo owner/name
 ```
 
-`report notify` posts one message with the report's `new` and `regressed` findings, each with its failing seeds, rate, example seed, reason and replay command, to an incoming webhook. The body is `{"text": ..., "content": ...}`, the fields Slack and Discord incoming webhooks read, and the message is cut to Discord's 2000-character limit with a count of the findings left out. `-webhook` defaults to `$SEEDFALL_WEBHOOK`, and errors never print the URL, which holds the webhook's secret. Each finding sent is recorded in `.seedfall/history.jsonl` against the report it came from, so posting the same report twice sends nothing the second time; an `ongoing` finding is never sent. Because new and regressed come from that history, keep the file between CI runs (see [above](#history-new-ongoing-resolved-regressed)), or every run's findings are new and every run notifies. `-dry-run` prints the message instead.
+`report notify` posts one message with the report's `new` and `regressed` findings, each with its failing seeds, rate, example seed, reason and replay command, to an incoming webhook. The body is `{"text": ..., "content": ...}`, the fields Slack and Discord incoming webhooks read, and the message is cut to Discord's 2000-character limit with a count of the findings left out. `-webhook` falls back to `$SEEDFALL_WEBHOOK` when it is not given, and neither errors, `help`, usage nor `seedfall schema` ever print the URL, which holds the webhook's secret. Each finding sent is recorded in `.seedfall/history.jsonl` against the report it came from, so posting the same report twice sends nothing the second time; an `ongoing` finding is never sent. Because new and regressed come from that history, keep the file between CI runs (see [above](#history-new-ongoing-resolved-regressed)), or every run's findings are new and every run notifies. `-dry-run` prints the message instead.
 
-`report issue` files one GitHub issue per finding with the [`gh` CLI](https://cli.github.com), titled `seedfall finding: <key>`, for example `seedfall finding: assert · client`. The body has the counts, status and class, the reason, the replay and shrink commands, the example seeds, the faults before the failure, the trace tail, the artifacts folder, and the seedfall version, commit and Go version. Before filing, it reads the titles of the repository's 1000 most recent open issues and skips a finding whose title is among them, so a finding has one open issue whether or not the history is saved, and gets a new one if it comes back after its issue was closed. `gh` needs to be logged in, or `GH_TOKEN` set, with permission to write issues. `-dry-run` prints each issue without calling `gh`.
+`report issue` files one GitHub issue per finding with the [`gh` CLI](https://cli.github.com), titled `seedfall finding: <key>`, for example `seedfall finding: assert · client`. The body has the counts, status and class, the reason, the replay and shrink commands, the example seeds, the faults before the failure, the trace tail, the artifacts folder, and the seedfall version, commit and Go version. Text that comes from your program, the finding key and the reason, sits in code spans, and the faults and the trace tail sit in a code fence longer than any run of backticks inside them, so a failure message cannot mention anyone, add a link, a heading or an image, or close the fence. Before filing, it reads the titles of the repository's 1000 most recent open issues and skips a finding whose title is among them, so a finding has one open issue whether or not the history is saved, and gets a new one if it comes back after its issue was closed. `gh` needs to be logged in, or `GH_TOKEN` set, with permission to write issues. `-dry-run` prints each issue without calling `gh`.
 
 The HTML report has a **Copy issue markdown** button on every finding with the same body, and the text itself under it, for filing by hand in any tracker.
 
@@ -2828,18 +2844,18 @@ seedfall is only useful if its own model of crashes, faults and replay is right,
 
 | Area | Test file | What it proves |
 |---|---|---|
-| Disk durability | `engine/memfs_test.go` | Synced writes survive a crash, unsynced writes and never-synced files do not, `O_SYNC` makes every write durable, an unsynced truncate is undone |
+| Disk durability | `engine/memfs_test.go` | Synced writes survive a crash, unsynced writes and never-synced files do not, `O_SYNC` makes every write durable, an unsynced truncate is undone, and a never-synced file renamed over a synced one leaves the old file |
 | Torn writes | `engine/memfs_test.go` | A torn crash keeps an in-order prefix of the pending writes, the last one possibly cut mid-way, and records the tear |
 | Out-of-order writeback | `engine/memfs_test.go` | Writes split at 4 KiB page boundaries, pages persist independently (a later page can survive without an earlier one), and writes to one page persist in order |
 | fsync `EIO` | `engine/memfs_test.go` | A failed fsync drops the pending writes while they stay readable, and a retried fsync does not bring them back |
 | Disk faults | `engine/diskfaults_test.go` | `disk_bytes` cuts a write short and then refuses it, flagged so the guest gets `ENOSPC`, while overwrites still fit; a failed write writes nothing but counts as a disk operation; a corrupted read flips the returned buffer and never the stored data; a lost write keeps the old page on disk (zeros for a new page) and a misdirected write puts the page at another offset, while the page cache keeps the new content, and rewriting the page later writes it in full; crash corruption flips exactly one bit inside the bytes that were being written; bit rot flips one stored bit; `fsync_corrupts` flips only the durable copy; a misdirected write is chosen from the seed and operation number and replays from its recorded fault |
-| File system calls | `engine/memfs_test.go` | `OpenFile` flags, `Mkdir`, `Rename`, `Unlink`, `Rmdir` and `Readdir` return the POSIX errors and results |
+| File system calls | `engine/memfs_test.go` | `OpenFile` flags, `Mkdir`, `Rename`, `Unlink`, `Rmdir` and `Readdir` return the POSIX errors and results, a directory listing survives deletes and creates between pages, directory renames refuse the cases POSIX refuses |
 | `strict_dirs` | `engine/namespace_test.go` | New entries need the parent directory fsynced to survive, a rename reverts without a directory fsync, and a torn crash recovers an in-order prefix of directory operations |
 | Fault schedules | `engine/faults_test.go` | Schedules are identical for the same seed and differ across seeds, stay inside the time horizon and in order, never crash the workload unless asked, and never plan runtime-only faults; swarm rates stay in `[0, 2 x rate)`, swarm mixes are deterministic per seed, and partition sides are never empty |
-| Network faults | `engine/netfaults_test.go` | Every partition topology has the promised shape (a ring gives each node a distinct majority), the default `half` topology keeps the old schedule, a one-way clog holds one direction only, `jam` accepts late without an error, `slow` adds its delay, per-link latency overrides apply one way, a reset breaks both ends, including connections waiting to be accepted, while the listener stays open, a slow node stretches its latency and timers, `sim.QuietFor` heals clogs, swizzles clog one node at a time and unclog in random order, and bad settings, including network faults on a single-node config, are rejected |
+| Network faults | `engine/netfaults_test.go` | Every partition topology has the promised shape (a ring gives each node a distinct majority), the default `half` topology keeps the old schedule, a one-way clog holds one direction only, `jam` accepts late without an error, `slow` adds its delay, per-link latency overrides apply one way, a reset breaks both ends, including connections waiting to be accepted, while the listener stays open, a slow node stretches its latency and timers, `sim.QuietFor` heals clogs and releases the traffic they held, in order, one latency after the heal, swizzles clog one node at a time and unclog in random order, and bad settings, including network faults on a single-node config, are rejected |
 | Scheduler | `engine/sched_test.go` | The next step is the earliest one; at the same time a planned fault goes before a restart and a restart before a resume; every resume due at that time is a candidate for the seeded scheduler; a paused node waits for its pause to end |
 | Shrinking | `engine/shrink_test.go`, `cmd/seedfall/shrink_test.go` | Against a fake runner, `Shrink` keeps the original failure, ignores a different failure, and returns a 1-minimal schedule; delta debugging finds one needed fault among 64 in fewer runs than removing one at a time; downtimes, clock jumps, partition sides and fault times shrink to just what the failure needs, while faults recorded at run time keep their operation; the duration and a `sim.Budget` workload are trimmed, and a workload without `sim.Budget` is left alone; the result and run count are the same for 1, 3 and 8 jobs; a run or time budget stops it with the failure intact; failure matching ignores numbers only. Schedule files round-trip, the older fault arrays still read, and a passing replay gets a note only when a shortened duration ended it before the workload finished |
-| Network | `engine/net_test.go` | Messages on one connection arrive in order under random latency, reads wait for arrival, a partition holds messages until it heals, close delivers EOF after data, and a crash resets every connection |
+| Network | `engine/net_test.go` | Messages on one connection arrive in order under random latency, reads wait for arrival, a partition holds messages until it heals, close delivers EOF after data, an empty write sends nothing and is not EOF while an empty datagram still arrives, a crash resets every connection, and a reset is reported once as `ECONNRESET`, then writes get `EPIPE`, and a write learns that the peer closed or crashed only when the news arrives, even across a partition |
 | Linearizability | `engine/history_test.go` | Every model (`kv`, `cas`, `append`, `queue`, `set`, `counter`) accepts and rejects known histories, including unknown, pending and failed operations; operations a model does not have, and inputs or outputs of the wrong type, are rejected; a history survives the JSONL round trip and re-checks the same; a custom Porcupine model checks a history through `PorcupineOperations` |
 | Transactional anomalies | `engine/elle_test.go` | The list-append checker finds `G0`, `G1a`, `G1b`, `G1c`, `G-single`, `G2`, internal inconsistency, incompatible orders, duplicate elements and appends, and garbage reads in minimal histories, passes serializable ones and reads of unknown transactions, explains the cycle, and rejects malformed transactions |
 | End to end | `engine/guest_test.go` | A small guest in `engine/testdata/guest` runs under crashes, partitions, torn writes, out-of-order writeback, crashes during disk operations and pauses: two runs of a seed give byte-identical traces, `-check` passes, a sweep finds the same failing seeds with 1 or 4 jobs, a failure replays exactly from its saved fault schedule, and a shrunk schedule keeps the failure, replays exactly and is 1-minimal. `sim.Budget` caps the client's writes when a schedule sets `ops`, the trace shows the cap, the run is shorter and replays exactly. Under clogs, swizzles, resets, slow nodes and partition topologies, two runs of a seed and a replay of its fault schedule give byte-identical traces. Under every disk fault the same holds, a full disk and `write_enospc` reach the guest as `syscall.ENOSPC`, and a failure caused by a lost write shrinks to a schedule that keeps the lost write and replays exactly |
@@ -2872,11 +2888,11 @@ govulncheck also reports standard library vulnerabilities, so run it with the la
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | every push to `main` and every pull request | gofmt, `go vet`, staticcheck, govulncheck, the site checks (`scripts/site-check.sh` and an up-to-date `site/llms.txt` and `site/llms-full.txt`); `go test -race ./...` on Ubuntu, macOS and Windows; and two example sweeps through the GitHub Action with `-check` |
+| `ci.yml` | every push to `main` and every pull request | gofmt, `go vet`, staticcheck, govulncheck, the site checks (`scripts/site-check.sh`, and an up-to-date `site/docs`, `site/sitemap.xml`, `site/llms.txt` and `site/llms-full.txt`), `goreleaser check`; `go test -race ./...` on Ubuntu, macOS and Windows; `go vet`, `go test` and `pytest` for `gym/`; and six example runs through the GitHub Action: four sweeps with `-check` (kvlog fixed, kvlog rewind, ledger, upgrade), one `verify` and one `mutate` |
 | `regress.yml` | nightly, or by hand | `bash scripts/regress.sh` |
 | `codeql.yml` | every push to `main`, every pull request, weekly | CodeQL analysis of the Go code |
 
-Dependabot opens weekly updates for the root module and the GitHub Actions. The examples are left alone on purpose: each pins the library version its findings were made against.
+Dependabot opens monthly updates for the root module and the GitHub Actions. The examples are left alone on purpose: each pins the library version its findings were made against.
 
 
 <!-- docs/timeline.md -->
@@ -3418,7 +3434,12 @@ FAIL
 In order, stopping at the first stage that fails:
 
 1. **Replay.** Every failing schedule you name is replayed and must pass now. Each replay runs twice and must produce identical host calls and traces, so a pass cannot be luck.
-2. **Fresh sweep.** New seeds, starting after the highest seed already known, must all pass. By default verify runs as many as needed for 95% confidence that a failure with the historical rate would have shown up: *n = ⌈ln(0.05) / ln(1 − p)⌉*, the same rule the [triage report](reports.md) uses to call a finding resolved. A finding that failed 27.5% of seeds needs 10 clean seeds; when no rate is known, verify assumes a rare failure (1%) and runs 299. `-seeds` overrides the range.
+2. **Fresh sweep.** New seeds, starting after the highest seed already known, must all pass, and every [property](properties.md) must have been reached, and shown true where it needs a witness, by at least one of them, as `seedfall run` requires. A property the fresh seeds never reached fails this row and names the property, and verify stops there; `unmet_properties` in the JSON lists them. A short `-seeds` range may miss a rare property that a longer sweep reaches, so widen the range before you read it as a bug. The smaller determinism sweep is not judged on coverage. By default verify runs as many as needed for 95% confidence that a failure with the historical rate would have shown up: *n = ⌈ln(0.05) / ln(1 − p)⌉*, the same rule the [triage report](reports.md) uses to call a finding resolved. A finding that failed 27.5% of seeds needs 10 clean seeds; when no rate is known, verify assumes a rare failure (1%) and runs 299. `-seeds` overrides the range.
+
+   ```
+     FAIL  fresh sweep, seeds 2-6   5 of 5 seeds pass, but 1 properties were never reached or never true: recovery found a torn tail
+     skip  determinism              an earlier check failed
+   ```
 3. **Determinism.** The first `-check` fresh seeds (default 10) run twice and must produce identical host calls and traces, as with `run -check`.
 4. **Mutants** (with `-mutate`). The [mutants](mutate.md) run over the fresh seeds, and every exercised mutant must still be killed. This catches a "fix" that passes by weakening the checks. With `-app-mutants N`, N [source mutants](mutate.md#source-mutants) of the node packages run too, each as a row naming its line and change, and each one that builds must be killed. If the node packages cannot be read to list the source mutants, a `source mutants` row fails the proof.
 
@@ -3491,7 +3512,7 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 
 | | Check | Result |
 |---|---|---|
-| pass | replay seed 1 with .seedfall/seed-1.faults.json | passes, twice, with identical host calls and traces |
+| pass | replay `seed 1 with .seedfall/seed-1.faults.json` | passes, twice, with identical host calls and traces |
 | pass | fresh sweep, seeds 2-300 | 299 of 299 pass: 95% confidence that a failure with rate >= 0.997% would have shown up |
 | pass | determinism, seeds 2-11 | every seed ran twice with identical host calls and traces |
 | pass | mutant fsync_noop | killed by seed 2 |
@@ -3499,6 +3520,8 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 | pass | mutant osync_ignored | not exercised |
 | pass | mutant fsync_corrupts | killed by seed 2 |
 ```
+
+Text that comes from your program, such as a failure's reason or a source mutant's change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request.
 
 ## Flags
 
@@ -3559,7 +3582,7 @@ seedfall verify -c C -seed N -faults S -mutate -md proof.md
 If the failures came from a triage report, use `-report .seedfall/report.html` instead of, or as well as, `-seed`. Verify stops at the first stage that fails:
 
 1. **Replay.** Each named schedule passes, twice, with identical host calls and traces.
-2. **Fresh sweep.** Enough new seeds for 95% confidence at the failure's historical rate. Without a rate, verify assumes 1% and runs 299 seeds. `-seeds` overrides the range.
+2. **Fresh sweep.** Enough new seeds for 95% confidence at the failure's historical rate. Without a rate, verify assumes 1% and runs 299 seeds. `-seeds` overrides the range. A property these seeds never reached, or never showed true, fails this stage too, so widen a short range before reading that as a bug.
 3. **Determinism.** `-check` fresh seeds (default 10) run twice with identical host calls and traces.
 4. **Mutants** (`-mutate`, `-app-mutants N`). Every exercised mutant is still killed, so the fix did not pass by making the checks blind. `-app-mutants` also rebuilds the nodes with N source mutants.
 

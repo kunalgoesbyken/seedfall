@@ -33,6 +33,8 @@ A shim only replaces calls that WASI can't make. Every write still goes to a fil
 
 Most libraries put their mapping code in a file constrained to unix, and it calls `unix.Mmap`, `syscall.Mmap`, `unix.Flock` or `syscall.Flock`. You don't need a shim for each one. With `compat_overlay`, seedfall adds `Mmap`, `Munmap`, `Msync`, `Mlock`, `Munlock`, `Madvise` and `Flock` to `syscall` on `wasip1`, and a matching `golang.org/x/sys/unix`. It then finds files in your dependencies that are excluded on `wasip1`, would build on Linux, and call one of those four functions, and compiles them for `wasip1`. If such a file conflicts with a stub the library already builds on `wasip1`, like `gofrs/flock`'s `flock_others.go`, the stub is removed, but only when the file declares everything the stub declares. It does not touch your own module, or a file whose name ends in `_linux`, which normally assumes much more of Linux.
 
+A mapping follows the open file, not its name, so a file that was unlinked or replaced after it was opened can still be mapped, and `Msync` and `Munmap` work on it. Mapping a descriptor that was closed returns `EBADF`, and an offset that is negative or not a multiple of 4096 returns `EINVAL`, as on Linux.
+
 A file that uses anything else missing on `wasip1`, such as `unix.Fallocate`, fails to compile and the build error names the symbol. Run `seedfall init -n` to see which dependencies are covered: every `wasip1_blockers` entry has a `shim` line naming the shim or saying `none: needs a shim`, and `compat_shims` lists every dependency `compat_overlay` will touch, including ones like `gofrs/flock` that compile but fail at run time. `init` turns on `compat_overlay` when it finds any. `flock` is held by a table inside the node's process, keyed by inode: a lock is released by `LOCK_UN`, by closing the file descriptor that holds it, or when the process dies. A blocking `Flock` retries on a virtual 1 ms sleep; because `syscall` cannot import `time`, the overlay reaches `time.Sleep` through one `go:linkname`, the only one in seedfall.
 
 ## Early writeback of mapped pages
@@ -61,7 +63,6 @@ Pebble records which manifest is current with an empty marker file. It creates t
 
 - A mapping whose bytes are only read by another process. Each node is one process, so a mapping is only ever coherent with the node's own `pwrite` calls.
 - Two mappings of one file see each other's writes only after one of the flushes above, because there is no page fault to hook.
-- Mapping a file after its last name is unlinked: `Mmap` returns `EBADF`.
 - `seedfall inspect` shows mapped writes only once they have reached the page cache, for the same reason.
 - `mremap`, and code that needs more of `syscall` or `x/sys/unix` than the functions above. The build error names what is missing.
 - Libraries seedfall doesn't have a verified shim for: `github.com/boltdb/bolt`, `github.com/hashicorp/raft-boltdb` before its `v2` (which uses bbolt), `github.com/dgraph-io/ristretto` before `v2`, and `github.com/cockroachdb/pebble` before `v2` (a `v2`-style shim made it build, but acknowledged writes were lost on restart, so it isn't shipped).

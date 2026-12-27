@@ -184,7 +184,7 @@ sim.AlwaysGreaterThanOrEqualTo(p, adds, &quot;no acknowledged add is lost&quot;)
 </code></pre>
 <p><a href="https://github.com/kunalgoesbyken/seedfall/blob/main/examples/liveness" target="_blank" rel="noopener"><code>examples/liveness</code></a> shows all three: a primary that never reconnects to its backup fails liveness mode, a server without request deduplication fails the finally check once the client is crashed mid-request, and the fixed pair passes.</p>
 <h3 id="quiet-periods">Quiet periods</h3>
-<p><code>sim.QuietFor(d)</code>, called from any node, starts a quiet period from inside the program: it suppresses every fault for <code>d</code> of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. The trace records each suppressed fault. <code>examples/raftkv/client</code> uses this to check that the cluster recovers after the workload.</p>
+<p><code>sim.QuietFor(d)</code>, called from any node, starts a quiet period from inside the program: it suppresses every fault for <code>d</code> of virtual time and heals any active partition, lifts every clog and ends every slowdown. Unlike the recovery phase, nodes that are already down still restart on schedule. A duration too long to add to the clock, such as <code>math.MaxInt64</code>, quiets faults for the rest of the run. The trace records each suppressed fault. <code>examples/raftkv/client</code> uses this to check that the cluster recovers after the workload.</p>
 <pre><code class="language-go">sim.QuietFor(10 * time.Second)
 started := time.Now()
 waitUntilServed()
@@ -227,6 +227,7 @@ if err != nil {
 <li><code>Unknown()</code> means it may or may not have taken effect, such as a timeout. Unknown writes may land any time after they start; unknown reads are dropped.</li>
 <li><code>Failed()</code> means it definitely did not take effect, such as a redirect to the leader.</li>
 </ul>
+<p>An operation that is invoked after another one returned always counts as later, even when the virtual clock has not moved between the two, as when a node wakes on a message and sends its next request straight away. Operations invoked before the other one returned overlap it, and their order is open. In the history file, an invoke comes before a completion with the same <code>time</code>.</p>
 <p>On a violation, seedfall writes an interactive timeline to <code>.seedfall/seed-N.history.html</code>.</p>
 <h3 id="other-models">Other models</h3>
 <p><code>sim.Put</code> and <code>sim.Get</code> are shorthands for <code>sim.Invoke(client, f, key, value)</code>, which records any operation. Pick the model in <code>seedfall.json</code>:</p>
