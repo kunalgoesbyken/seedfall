@@ -37,11 +37,17 @@ type pendingWrite struct {
 	clip     bool
 }
 
+type replacement struct {
+	path string
+	in   *inode
+}
+
 type inode struct {
 	ino     uint64
 	data    []byte
 	durable []byte
 	synced  bool
+	shadows *replacement
 	pending []pendingWrite
 	target  string
 	nlink   uint64
@@ -323,7 +329,9 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 			return 0
 		}
 		m.renameNotDurable(from, to)
+		in.shadows = nil
 		if exists {
+			in.shadows = replaced.restorable(to)
 			replaced.nlink--
 		}
 		delete(m.files, from)
@@ -353,6 +361,16 @@ func (m *memFS) Rename(from, to string) fsapi.Errno {
 	}
 	delete(m.dirs, from)
 	return 0
+}
+
+func (in *inode) restorable(p string) *replacement {
+	switch {
+	case in.synced:
+		return &replacement{p, in}
+	case in.shadows != nil && in.shadows.path == p:
+		return in.shadows
+	}
+	return nil
 }
 
 func (m *memFS) dirRenameBlocked(from, to string) fsapi.Errno {
@@ -503,8 +521,15 @@ func (m *memFS) crashLoose(r *rand.Rand, c crashModel, hit map[*inode]Damage) {
 		if d, ok := in.recover(r, c, at); ok {
 			hit[in] = d
 		}
-		if !in.synced {
-			delete(m.files, p)
+		if in.synced {
+			continue
+		}
+		delete(m.files, p)
+		if old := in.shadows; old != nil && old.path == p {
+			m.files[p] = old.in
+			if d, ok := old.in.recover(r, c, at); ok {
+				hit[old.in] = d
+			}
 		}
 	}
 }
@@ -1041,6 +1066,7 @@ func (f *memFile) persist() {
 	}
 	in.pending = nil
 	in.synced = true
+	in.shadows = nil
 	in.saved = [2]int64{in.atime, in.mtime}
 }
 

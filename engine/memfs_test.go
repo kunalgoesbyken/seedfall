@@ -465,3 +465,74 @@ func TestRenameFollowsPosixRulesForDirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestLooseCrashAfterRenamingOverASyncedFileLeavesOldOrNew(t *testing.T) {
+	synced := func(t *testing.T, m *memFS, p, data string) *memFile {
+		f := open(t, m, p, rw)
+		write(t, f, data)
+		fsync(t, f)
+		return f
+	}
+	tests := []struct {
+		name  string
+		steps func(t *testing.T, m *memFS)
+		want  string
+		alive bool
+	}{
+		{"an unsynced file over a synced one leaves the old file", func(t *testing.T, m *memFS) {
+			synced(t, m, "db", "old")
+			write(t, open(t, m, "tmp", rw), "new")
+			m.Rename("tmp", "db")
+		}, "old", true},
+		{"a synced file over a synced one leaves the new file", func(t *testing.T, m *memFS) {
+			synced(t, m, "db", "old")
+			synced(t, m, "tmp", "new")
+			m.Rename("tmp", "db")
+		}, "new", true},
+		{"a sync after the rename keeps the new file", func(t *testing.T, m *memFS) {
+			synced(t, m, "db", "old")
+			tmp := open(t, m, "tmp", rw)
+			write(t, tmp, "new")
+			m.Rename("tmp", "db")
+			fsync(t, tmp)
+		}, "new", true},
+		{"an unsynced file over a name that was never durable leaves nothing", func(t *testing.T, m *memFS) {
+			write(t, open(t, m, "db", rw), "old")
+			write(t, open(t, m, "tmp", rw), "new")
+			m.Rename("tmp", "db")
+		}, "", false},
+		{"an unsynced file to a new name leaves nothing", func(t *testing.T, m *memFS) {
+			write(t, open(t, m, "tmp", rw), "new")
+			m.Rename("tmp", "db")
+		}, "", false},
+		{"two unsynced renames in a row leave the first durable file", func(t *testing.T, m *memFS) {
+			synced(t, m, "db", "old")
+			write(t, open(t, m, "one", rw), "1")
+			m.Rename("one", "db")
+			write(t, open(t, m, "two", rw), "2")
+			m.Rename("two", "db")
+		}, "old", true},
+		{"a rename away of the unsynced file does not bring the old one back", func(t *testing.T, m *memFS) {
+			synced(t, m, "db", "old")
+			write(t, open(t, m, "tmp", rw), "new")
+			m.Rename("tmp", "db")
+			m.Rename("db", "other")
+		}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := testFS()
+			tt.steps(t, m)
+			snap := m.snapshot("n")
+			_, files := snap.AfterCrash()
+			m.crash(seeded(1), crashModel{})
+			got, alive := contents(m, "db")
+			if got != tt.want || alive != tt.alive {
+				t.Fatalf("after crash: %q (exists %v), want %q (exists %v)", got, alive, tt.want, tt.alive)
+			}
+			if i := slices.IndexFunc(files, func(f FileState) bool { return f.Path == "db" }); (i >= 0) != tt.alive || (i >= 0 && string(files[i].Durable) != tt.want) {
+				t.Fatalf("inspect predicts %v for db, the crash left %q (exists %v)", files, got, alive)
+			}
+		})
+	}
+}

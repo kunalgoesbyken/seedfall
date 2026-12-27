@@ -171,6 +171,12 @@ func (m *memFS) snapshot(node string) Disk {
 				d.Ghosts = append(d.Ghosts, fileState(p, in, true))
 			}
 		}
+		return d
+	}
+	for _, p := range sortedKeys(m.files) {
+		if old := m.files[p].shadows; old != nil && old.path == p && !m.files[p].synced {
+			d.Ghosts = append(d.Ghosts, fileState(p, old.in, true))
+		}
 	}
 	return d
 }
