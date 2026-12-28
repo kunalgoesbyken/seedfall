@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -104,7 +105,7 @@ func resolveLayers(ref ConfigRef) (map[string]any, error) {
 
 func fits(doc map[string]any) bool {
 	b, err := json.Marshal(doc)
-	return err == nil && decodeConfig(b, &Config{}) == nil
+	return err == nil && DecodeStrict(b, &Config{}) == nil
 }
 
 func normalizeFaults(doc map[string]any) {
@@ -163,7 +164,7 @@ func decodeJSON(b []byte, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return err
 	}
-	if dec.More() {
+	if _, err := dec.Token(); err != io.EOF {
 		return fmt.Errorf("unexpected data after the JSON value")
 	}
 	return nil

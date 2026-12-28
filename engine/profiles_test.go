@@ -405,3 +405,34 @@ func TestShellQuoteKeepsEveryShellHonest(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigJSONMustEndAfterItsObject(t *testing.T) {
+	tests := []struct {
+		name, tail string
+		ok         bool
+	}{
+		{"nothing", "", true},
+		{"a newline and spaces", "\n  \t\n", true},
+		{"a closing brace", "}", false},
+		{"a closing bracket", "]", false},
+		{"a second object", "{}", false},
+		{"a word", " x", false},
+	}
+	for _, tt := range tests {
+		dir := writeFiles(t, map[string]string{"seedfall.json": baseConfig + tt.tail})
+		_, err := Load(ConfigRef{Path: filepath.Join(dir, "seedfall.json")})
+		if tt.ok != (err == nil) {
+			t.Errorf("%s after the object: err = %v", tt.name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "unexpected data after the JSON value") {
+			t.Errorf("%s after the object: error %q does not say what is wrong", tt.name, err)
+		}
+	}
+	path := filepath.Join(writeFiles(t, map[string]string{"seedfall.json": baseConfig}), "seedfall.json")
+	if _, err := Load(ConfigRef{Path: path, Sets: []string{"faults.crash_per_sec=1"}}); err != nil {
+		t.Errorf("a plain number: %v", err)
+	}
+	if _, err := Load(ConfigRef{Path: path, Sets: []string{"faults.crash_per_sec=1}"}}); err == nil {
+		t.Error("a number with a closing brace after it was accepted")
+	}
+}

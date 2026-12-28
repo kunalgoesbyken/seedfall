@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,7 +191,7 @@ func Load(ref ConfigRef) (*Config, error) {
 			return nil, err
 		}
 	}
-	if err := decodeConfig(b, &cfg); err != nil {
+	if err := DecodeStrict(b, &cfg); err != nil {
 		return nil, fmt.Errorf("%s: %w", ref, err)
 	}
 	cfg.Dir, cfg.Path, cfg.Profile, cfg.Sets, cfg.resolved = filepath.Dir(ref.Path), ref.Path, ref.Profile, ref.Sets, b
@@ -203,12 +202,6 @@ func Load(ref ConfigRef) (*Config, error) {
 		return nil, err
 	}
 	return &cfg, nil
-}
-
-func decodeConfig(b []byte, cfg *Config) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	return dec.Decode(cfg)
 }
 
 func (c *Config) validate() error {
