@@ -73,7 +73,7 @@ func cmdMutate(args []string) error {
 	}
 	fmt.Printf("baseline: seeds %s pass\n\n", a.Seeds)
 	for _, m := range out.Mutants {
-		fmt.Printf("  %-21s %s\n  %-21s %s\n\n", cmp.Or(m.Location, m.Mutant), verdict(m, verbatim), "", m.Description)
+		fmt.Printf("  %-21s %s\n  %-21s %s\n\n", cmp.Or(m.Location, m.Mutant), verdict(m, report.Plain), "", m.Description)
 	}
 	if out.Survived > 0 {
 		fmt.Printf("%d mutants survived: your workload does not notice those guarantees disappearing\n", out.Survived)
@@ -91,8 +91,6 @@ func toolMutate(_ context.Context, _ *mcp.CallToolRequest, a mutateArgs) (*mcp.C
 	out, err := runMutate(a)
 	return nil, out, err
 }
-
-func verbatim(s string) string { return s }
 
 func verdict(m mutantView, quote func(string) string) string {
 	switch engine.MutantOutcome(m.Outcome) {

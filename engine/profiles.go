@@ -24,7 +24,7 @@ type ConfigRef struct {
 }
 
 func (r ConfigRef) String() string {
-	parts := []string{shellQuote(r.Path)}
+	parts := []string{shellQuotePath(r.Path)}
 	if r.Profile != "" {
 		parts = append(parts, "-profile", shellQuote(r.Profile))
 	}
@@ -52,10 +52,9 @@ func shellQuote(s string) string {
 }
 
 func shellQuotePath(path string) string {
-	slashed := filepath.ToSlash(path)
-	quoted := shellQuote(slashed)
-	if windowsHost && slashed != "" && strings.HasPrefix(quoted, "'") && onlyDoubleQuoteSafe(slashed) {
-		return doubleQuote(slashed)
+	quoted := shellQuote(path)
+	if windowsHost && path != "" && strings.HasPrefix(quoted, "'") && !strings.Contains(path, `\`) && onlyDoubleQuoteSafe(path) {
+		return doubleQuote(path)
 	}
 	return quoted
 }

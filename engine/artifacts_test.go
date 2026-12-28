@@ -151,7 +151,7 @@ func TestArtifactDirsDoNotCollideAcrossConfigs(t *testing.T) {
 	}
 }
 
-func TestReplayCommandQuotesTheFaultsPath(t *testing.T) {
+func TestReplayCommandQuotesPaths(t *testing.T) {
 	tests := []struct{ in, posix, windows string }{
 		{filepath.Join("out", "faults.json"), "out/faults.json", "out/faults.json"},
 		{filepath.Join("my dir", "it's", "faults.json"), `'my dir/it'\''s/faults.json'`, `"my dir/it's/faults.json"`},
@@ -169,6 +169,9 @@ func TestReplayCommandQuotesTheFaultsPath(t *testing.T) {
 		}
 		if got := ReplayCommand("seedfall.json", 3, tt.in); got != "seedfall replay -c seedfall.json -seed 3 -faults "+want {
 			t.Errorf("ReplayCommand(%q) = %s, want %s", tt.in, got, want)
+		}
+		if got := (ConfigRef{Path: filepath.ToSlash(tt.in)}).String(); got != want {
+			t.Errorf("ConfigRef{Path: %q}.String() = %s, want %s", tt.in, got, want)
 		}
 	}
 }
