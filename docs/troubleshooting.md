@@ -51,6 +51,25 @@ net overlay: <error>
 
 seedfall could not read the files it patches from `$GOROOT/src/net`. Your Go install is missing its standard library source. Reinstall Go from https://go.dev/dl/.
 
+### Go runs from a downloaded toolchain
+
+```
+seedfall: copying <GOMODCACHE>/golang.org/toolchain@... to <cache>/seedfall/goroot/... once, because go does not allow patched files inside its module cache
+```
+
+When your `go.mod` has a `toolchain` line, or a newer `go` line than your installed Go, or `GOTOOLCHAIN` names a version, Go downloads that toolchain into its module cache and runs it from there. Go refuses to build with a patched file inside the module cache. So with `"net_overlay": true` or `"compat_overlay": true`, seedfall builds with its own copy of that toolchain instead. The first build with a new toolchain version copies it, which takes from a few seconds to a few minutes (about 180 MB), and prints the line above. After that the copy is reused.
+
+- The copy lives in your user cache folder, in `seedfall/goroot` (`%LocalAppData%` on Windows, `~/.cache` on Linux, `~/Library/Caches` on macOS). It is safe to delete. seedfall makes it again when it needs it.
+- seedfall builds the copy in a temporary folder and renames it when it is complete, so a crash or power cut cannot leave a half copy in use. A leftover folder named `...tmp-<number>` in that folder is safe to delete.
+- Your module cache is never changed. A Go that is not in the module cache is used as it is and nothing is copied.
+- The binary records the path of the Go it was built with, so a run built with the copy has a different `determinism hash` than the same run built with another install of the same Go version.
+
+```
+go runs from <dir> inside its module cache and refuses to build with patched files there, and seedfall has no cache folder for a copy (<error>); set GOROOT to a copy of that folder
+```
+
+seedfall needs a user cache folder to hold the copy and your environment has none (`HOME` or `%LocalAppData%` is not set). Set it, or copy the toolchain folder somewhere yourself and set `GOROOT` to the copy. `seedfall doctor` shows this as a `warn` on the `net_overlay` check.
+
 ## Building nodes for wasip1
 
 ### A node does not build

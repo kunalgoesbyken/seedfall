@@ -209,14 +209,18 @@ func buildAppMutant(base *Config, dir string, m AppMutant) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	goBin, env, err := guestGo(base.Dir, slices.Contains(flags, "-overlay"))
+	if err != nil {
+		return nil, err
+	}
 	flags, err = withOverlay(flags, dir, map[string]string{m.file: mutated})
 	if err != nil {
 		return nil, err
 	}
 	out := filepath.Join(dir, "mutant.wasm")
-	cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", out, m.Pkg)...)
+	cmd := exec.Command(goBin, append(append([]string{"build"}, flags...), "-o", out, m.Pkg)...)
 	cmd.Dir = base.Dir
-	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
+	cmd.Env = env
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(msg)))
 	}

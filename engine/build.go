@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,15 +23,19 @@ func Build(cfg *Config) error {
 	if err != nil {
 		return err
 	}
+	goBin, env, err := guestGo(cfg.Dir, slices.Contains(flags, "-overlay"))
+	if err != nil {
+		return err
+	}
 	built := map[string]string{}
 	build := func(pkg string) (string, error) {
 		if out, ok := built[pkg]; ok {
 			return out, nil
 		}
 		out := filepath.Join(".seedfall", outputName(pkg))
-		cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", out, pkg)...)
+		cmd := exec.Command(goBin, append(append([]string{"build"}, flags...), "-o", out, pkg)...)
 		cmd.Dir = cfg.Dir
-		cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
+		cmd.Env = env
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			return "", fmt.Errorf("build %s: %w", pkg, err)
