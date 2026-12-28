@@ -43,9 +43,13 @@ func shellQuote(s string) string {
 	case s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0:
 		return s
 	case doubleQuotable(s):
-		return `"` + s + `"`
+		return doubleQuote(s)
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func doubleQuote(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
 func doubleQuotable(s string) bool {
