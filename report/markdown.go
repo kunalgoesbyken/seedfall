@@ -14,6 +14,8 @@ func Plain(s string) string {
 	}, strings.Join(strings.Fields(s), " "))
 }
 
+func Cell(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
+
 func Code(s string) string {
 	return "`" + strings.ReplaceAll(Plain(s), "`", "'") + "`"
 }

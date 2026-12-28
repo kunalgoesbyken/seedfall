@@ -136,13 +136,28 @@ func TestMutateMarkdownNamesEachMutantAndEscapesTables(t *testing.T) {
 		{Mutant: "net_dup_chunk", Outcome: string(engine.MutantSurvived), SeedsPassed: 5, Weakened: 2},
 	}}
 	got := v.markdown(a)
-	for _, want := range []string{"### seedfall mutate: FAIL", "`seedfall.json`", "| fsync_noop | killed seed 2: lost \\| gone |", "| net_dup_chunk | SURVIVED 5 seeds passed"} {
+	for _, want := range []string{"### seedfall mutate: FAIL", "`seedfall.json`", "| fsync_noop | killed seed 2: `lost \\| gone` |", "| net_dup_chunk | SURVIVED 5 seeds passed"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q:\n%s", want, got)
 		}
 	}
 	if clean := (mutateView{}).markdown(a); !strings.Contains(clean, "### seedfall mutate: PASS") {
 		t.Errorf("clean:\n%s", clean)
+	}
+}
+
+func TestMutateMarkdownQuotesGuestText(t *testing.T) {
+	seed := uint64(3)
+	a := mutateArgs{Seeds: "1-5"}
+	a.Config = "seedfall.json"
+	v := mutateView{Mutants: []mutantView{
+		{Mutant: "fsync_noop", Outcome: string(engine.MutantKilled), KilledBy: &seed, Reason: "lost\n# heading\n[click](http://evil) @everyone | a `tick`\x1b[31m red\x07"},
+		{Location: "pkg/a|b.go:3", Outcome: string(engine.MutantUnbuilt), BuildError: "a.go:1: @everyone `x`\nsecond line"},
+	}}
+	want := "| fsync_noop | killed seed 3: `lost # heading [click](http://evil) @everyone \\| a 'tick'[31m red` |\n" +
+		"| `pkg/a\\|b.go:3` | did not build: `a.go:1: @everyone 'x'` |\n"
+	if got := v.markdown(a); !strings.Contains(got, want) {
+		t.Errorf("lacks %q:\n%s", want, got)
 	}
 }
 

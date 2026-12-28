@@ -144,3 +144,22 @@ func TestIssueMarkdownAndHTMLCopyButton(t *testing.T) {
 		t.Errorf("RegressionsFailed = %d, want 1", r.RegressionsFailed())
 	}
 }
+
+func TestIssueTitleIsOneLineOfPlainTextWithoutMentions(t *testing.T) {
+	tests := []struct{ key, want string }{
+		{"assert · client", "seedfall finding: assert · client"},
+		{"property · g · données (1) | x `y` [z](u)", "seedfall finding: property · g · données (1) | x `y` [z](u)"},
+		{"crash · svc@2 · a@b.com · x_@y", "seedfall finding: crash · svc@2 · a@b.com · x_@y"},
+		{"property · @", "seedfall finding: property · @"},
+		{"property · a @ b · @-x · @é", "seedfall finding: property · a @ b · @-x · @é"},
+		{"property · @everyone", "seedfall finding: property · \uff20everyone"},
+		{"property · hi @org/team and @@bob", "seedfall finding: property · hi \uff20org/team and @\uff20bob"},
+		{"@all", "seedfall finding: \uff20all"},
+		{"property · boom\n# heading\r\n\t[click](http://evil) \x1b[31m red\x07", "seedfall finding: property · boom # heading [click](http://evil) [31m red"},
+	}
+	for _, tt := range tests {
+		if got := IssueTitle(Finding{Key: tt.key}); got != tt.want {
+			t.Errorf("IssueTitle(%q) = %q, want %q", tt.key, got, tt.want)
+		}
+	}
+}

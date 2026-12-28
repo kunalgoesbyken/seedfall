@@ -39,12 +39,10 @@ func (p Proof) Markdown() string {
 	fmt.Fprintln(&b, "| | Check | Result |")
 	fmt.Fprintln(&b, "|---|---|---|")
 	for _, r := range p.rows(report.Code) {
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", r.status, cell(r.check), cell(r.result))
+		fmt.Fprintf(&b, "| %s | %s | %s |\n", r.status, report.Cell(r.check), report.Cell(r.result))
 	}
 	return b.String()
 }
-
-func cell(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
 func (p Proof) rows(quote func(string) string) []row {
 	var out []row
