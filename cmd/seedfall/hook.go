@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,8 +16,16 @@ import (
 const blockStop = 2
 
 func cmdHook(args []string) error {
-	if err := parseFlags(newFlags("hook"), args); err != nil {
-		return err
+	fs := newFlags("hook")
+	fs.Init("hook", flag.ContinueOnError)
+	flagErr := fs.Parse(args)
+	if errors.Is(flagErr, flag.ErrHelp) {
+		return flagErr
+	}
+	if flagErr == nil {
+		if err := rejectOperands(fs); err != nil {
+			return err
+		}
 	}
 	seeds := os.Getenv("SEEDFALL_HOOK_SEEDS")
 	if seeds == "" {
@@ -31,6 +40,9 @@ func cmdHook(args []string) error {
 	}
 	if in.StopHookActive {
 		return nil
+	}
+	if flagErr != nil {
+		return blocked(flagErr)
 	}
 	ref := engine.ConfigRef{Path: hookConfig(in.Cwd, os.Getenv("SEEDFALL_HOOK_CONFIG")), Profile: os.Getenv("SEEDFALL_HOOK_PROFILE")}
 	if _, err := os.Stat(ref.Path); errors.Is(err, os.ErrNotExist) {

@@ -87,6 +87,9 @@ func main() {
 		os.Exit(2)
 	}
 	if err := cmd.run(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
 		var status exitStatus
 		if errors.As(err, &status) {
 			os.Exit(int(status))
@@ -114,6 +117,10 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	return rejectOperands(fs)
+}
+
+func rejectOperands(fs *flag.FlagSet) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q: seedfall %s takes flags only, and a flag after it would be ignored", fs.Arg(0), fs.Name())
 	}

@@ -86,3 +86,29 @@ func TestHookSkipsAMissingConfigButReportsOtherErrors(t *testing.T) {
 		t.Fatalf("an active stop hook must not block again: %v", err)
 	}
 }
+
+func TestHookReadsStopHookActiveBeforeItActsOnABadFlag(t *testing.T) {
+	bad := []string{"-bogus"}
+	t.Setenv("SEEDFALL_HOOK_SEEDS", "1-2")
+	hookStdin(t, `{"stop_hook_active": true}`)
+	if err := cmdHook(bad); err != nil {
+		t.Fatalf("an active stop hook must not block again, even with a bad flag: %v", err)
+	}
+	hookStdin(t, `{"stop_hook_active": false}`)
+	if err := cmdHook(bad); err != exitStatus(blockStop) {
+		t.Fatalf("a bad flag must block the first stop: %v", err)
+	}
+	hookStdin(t, `{"stop_hook_active": true}`)
+	if err := cmdHook([]string{"stray"}); err == nil || err == error(exitStatus(blockStop)) {
+		t.Fatalf("a stray argument must fail without blocking: %v", err)
+	}
+	hookStdin(t, "")
+	if err := cmdHook(bad); err == nil || err == error(exitStatus(blockStop)) {
+		t.Fatalf("a bad flag with unreadable input must fail without blocking: %v", err)
+	}
+	t.Setenv("SEEDFALL_HOOK_SEEDS", "")
+	hookStdin(t, "")
+	if err := cmdHook(bad); err != nil {
+		t.Fatalf("a hook that is switched off does nothing: %v", err)
+	}
+}
