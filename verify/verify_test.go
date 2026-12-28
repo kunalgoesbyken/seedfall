@@ -78,7 +78,7 @@ func TestProofRendering(t *testing.T) {
 		},
 		"hostile-text": {
 			Config: "seedfall.json", Version: "v0.2.0", Command: "seedfall verify -seed 9",
-			Replays:     []Replay{{Target: "assert | a\n@everyone seed 1", Seed: 1, Failure: bug(1, "boom\n# injected\n[click](http://evil) ```` | x\t@everyone")}},
+			Replays:     []Replay{{Target: "assert | a\n@everyone seed 1", Seed: 1, Failure: bug(1, "boom\n# injected\n[click](http://evil) ```` | x\t@everyone \x1b[31mred\x07 bell\r\n")}},
 			Mutants:     []Mutant{{Location: "server/main.go:3", Change: "a | b -> a & b", Outcome: engine.MutantSurvived}},
 			MutantError: "go list ./server:\nexit status 1",
 		},

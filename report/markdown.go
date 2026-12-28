@@ -1,9 +1,21 @@
 package report
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
+
+func Plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(s), " "))
+}
 
 func Code(s string) string {
-	return "`" + strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "`", "'") + "`"
+	return "`" + strings.ReplaceAll(Plain(s), "`", "'") + "`"
 }
 
 func Fenced(lines []string) string {

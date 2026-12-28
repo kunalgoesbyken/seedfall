@@ -20,7 +20,7 @@ type row struct {
 func (p Proof) Text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "verify %s (seedfall %s)\n", p.Config, p.Version)
-	rows := p.rows(verbatim)
+	rows := p.rows(report.Plain)
 	width := 0
 	for _, r := range rows {
 		width = max(width, len(r.check))
@@ -43,8 +43,6 @@ func (p Proof) Markdown() string {
 	}
 	return b.String()
 }
-
-func verbatim(s string) string { return s }
 
 func cell(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
