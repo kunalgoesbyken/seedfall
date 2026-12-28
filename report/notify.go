@@ -18,6 +18,10 @@ const (
 	webhookTimeout = 30 * time.Second
 )
 
+var chatEscapes = strings.NewReplacer("@", string(fullwidthAt), "<", "\uff1c")
+
+func chatText(s string) string { return chatEscapes.Replace(Plain(s)) }
+
 func (r Report) Alerts(sent []Event) []Finding {
 	var out []Finding
 	for _, f := range r.Findings {

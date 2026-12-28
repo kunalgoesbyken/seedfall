@@ -71,9 +71,9 @@ func TestMessageStaysUnderTheLimit(t *testing.T) {
 func TestMessageKeepsGuestTextOnItsLineWithoutMentions(t *testing.T) {
 	msg := Report{Config: "seedfall.json", Seeds: "1-9"}.Message([]Finding{{
 		Status: StatusNew, Key: "property · @here\n• fake", Count: 1,
-		Example: &Example{Seed: 3, Reason: "boom @everyone <!channel> <@&12>\n• new fake: 100 seeds\x1b[31m", Replay: "seedfall replay -seed 3"},
+		Example: &Example{Seed: 3, Reason: "boom @everyone x@everyone _@here <!channel> <@&12>\n• new fake: 100 seeds\x1b[31m", Replay: "seedfall replay -seed 3"},
 	}}, "")
-	want := "\n• new property · \uff20here • fake: 1 seeds (0%), e.g. seed 3: boom \uff20everyone \uff1c!channel> \uff1c@&12> • new fake: 100 seeds[31m\n  seedfall replay -seed 3"
+	want := "\n• new property · \uff20here • fake: 1 seeds (0%), e.g. seed 3: boom \uff20everyone x\uff20everyone _\uff20here \uff1c!channel> \uff1c\uff20&12> • new fake: 100 seeds[31m\n  seedfall replay -seed 3"
 	if _, got, _ := strings.Cut(msg, "failed)"); got != want {
 		t.Errorf("message = %q, want %q", got, want)
 	}
