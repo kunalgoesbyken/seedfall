@@ -55,6 +55,7 @@ type FaultSpec struct {
 	ClogFor             Range    `json:"clog_for"`
 	ClogModes           []string `json:"clog_modes"`
 	ClogDelay           Range    `json:"clog_delay"`
+	ClogJamBlocksDial   bool     `json:"clog_jam_blocks_dial,omitempty" jsonschema:"with net_overlay, a dial into a jam clog waits for the handshake, so net.DialTimeout, a dial context and Dialer.Timeout can fire, instead of returning a connected socket at once; sim.Dial is not changed"`
 	SwizzlePerSec       float64  `json:"swizzle_per_sec"`
 	ResetPerSec         float64  `json:"reset_per_sec"`
 	SlowPerSec          float64  `json:"slow_per_sec"`

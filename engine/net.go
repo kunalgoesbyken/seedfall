@@ -23,6 +23,10 @@ const (
 
 	ephemeralFirst = 49152
 	ephemeralLast  = 65535
+
+	dialPending = 1 << 30
+
+	lostDialAbandoned = "the dial gave up before the handshake finished"
 )
 
 type chunkKind int
@@ -72,6 +76,7 @@ type endpoint struct {
 	rdShut   bool
 	wrShut   bool
 	rstSeen  bool
+	dialing  bool
 }
 
 type listener struct {
@@ -199,6 +204,30 @@ func (n *network) dial(inst *instance, addr string) int32 {
 	l.owner.wakeAt = min(l.owner.wakeAt, server.acceptAt)
 	n.handles[client.id] = client
 	return client.id
+}
+
+func (n *network) dialWait(inst *instance, addr string) int32 {
+	id := n.dial(inst, addr)
+	if ep, ok := n.handles[id].(*endpoint); ok && n.w.spec.ClogJamBlocksDial && ep.peer.syn.hold > 0 {
+		ep.dialing = true
+		return id | dialPending
+	}
+	return id
+}
+
+func (ep *endpoint) connecting(now int64) bool {
+	return ep.dialing && ep.peer.acceptAt > now
+}
+
+func (n *network) abandonDial(ep *endpoint) {
+	server := ep.peer
+	if l, ok := n.listeners[server.local]; ok {
+		l.backlog = slices.DeleteFunc(l.backlog, func(e *endpoint) bool { return e == server })
+	}
+	server.gone, ep.gone = true, true
+	n.w.rec.lose(server.connMsg, lostDialAbandoned)
+	n.w.netLine(ep.owner, "net %s gives up dialing %s conn %d before the handshake finished", ep.owner.label, ep.remote, ep.conn)
+	delete(n.handles, ep.id)
 }
 
 func (n *network) accept(inst *instance, id int32) int32 {
@@ -428,6 +457,10 @@ func (n *network) closeListener(l *listener) {
 }
 
 func (n *network) closeEndpoint(ep *endpoint, kind chunkKind) {
+	if ep.connecting(n.w.now) {
+		n.abandonDial(ep)
+		return
+	}
 	if !ep.gone && !ep.peer.gone && (kind != chunkEOF || !ep.wrShut) {
 		if kind == chunkEOF {
 			n.dropLastChunk(ep)
@@ -464,7 +497,7 @@ func (n *network) reset(inst *instance) int {
 				return true
 			})
 		case *endpoint:
-			if h.owner != inst || h.gone || h.peer.gone {
+			if h.owner != inst || h.gone || h.peer.gone || h.connecting(n.w.now) {
 				continue
 			}
 			n.send(h, chunkReset, nil)

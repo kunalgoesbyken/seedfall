@@ -269,6 +269,15 @@ func TestValidateNetwork(t *testing.T) {
 	if err := cfg.validateNetwork(small); err != nil {
 		t.Fatalf("default config rejected: %v", err)
 	}
+	cfg.Nodes, cfg.Workload = []NodeSpec{{Name: "n1"}}, NodeSpec{Name: "client"}
+	cfg.Faults.ClogPerSec, cfg.Faults.ClogJamBlocksDial = 1, true
+	if err := cfg.validateNetwork(small); err != nil {
+		t.Fatalf("dial wait with the default clog modes rejected: %v", err)
+	}
+	cfg.Faults.ClogModes = []string{ClogStop, ClogSlow}
+	if cfg.validateNetwork(small) == nil {
+		t.Error("dial wait accepted without jam among the clog modes")
+	}
 }
 
 func TestSlowClogAddsItsDelayToHeldTraffic(t *testing.T) {
@@ -368,5 +377,140 @@ func TestHealReleasesAJammedAccept(t *testing.T) {
 	}
 	if f.w.now = want; f.w.net.accept(f.server, l.id) < 0 {
 		t.Fatal("the released connection cannot be accepted")
+	}
+}
+
+func jamDial(t *testing.T, block bool, faults ...Fault) (*netFixture, int32) {
+	t.Helper()
+	f := connected(t, Range{ms(2), ms(2)})
+	f.w.spec.ClogJamBlocksDial = block
+	f.w.rec = &recorder{}
+	for _, fault := range faults {
+		fault.Until = Duration(f.w.now + int64(time.Second))
+		f.w.applyNetFault(fault)
+	}
+	return f, f.w.net.dialWait(f.client, "server:7000")
+}
+
+func TestDialWaitsOnlyForAJamWhenAsked(t *testing.T) {
+	jam := func(node, dir string) Fault { return Fault{Kind: FaultClog, Node: node, Dir: dir, Mode: ClogJam} }
+	for _, c := range []struct {
+		name    string
+		block   bool
+		faults  []Fault
+		pending bool
+		refused bool
+	}{
+		{"off, jam into the server", false, []Fault{jam("server", DirIn)}, false, false},
+		{"on, jam into the server", true, []Fault{jam("server", DirIn)}, true, false},
+		{"on, jam out of the server", true, []Fault{jam("server", DirOut)}, true, false},
+		{"on, jam out of the client", true, []Fault{jam("client", DirOut)}, true, false},
+		{"on, jam into the client", true, []Fault{jam("client", DirIn)}, true, false},
+		{"on, jam on one link", true, []Fault{{Kind: FaultClog, From: "client", To: "server", Mode: ClogJam}}, true, false},
+		{"on, healthy link", true, nil, false, false},
+		{"on, slow clog", true, []Fault{{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogSlow, Delay: ms(50)}}, false, false},
+		{"on, stop clog", true, []Fault{{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogStop}}, false, true},
+		{"on, partition", true, []Fault{{Kind: FaultPartition, Side: []string{"server"}}}, false, true},
+		{"on, jam over a slow clog", true, []Fault{jam("server", DirIn), {Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogSlow, Delay: ms(50)}}, true, false},
+	} {
+		_, got := jamDial(t, c.block, c.faults...)
+		switch {
+		case c.refused && got != codeRefused:
+			t.Errorf("%s: dial = %d, want codeRefused", c.name, got)
+		case !c.refused && got < 0:
+			t.Errorf("%s: dial = %d, want a connection", c.name, got)
+		case !c.refused && (got&dialPending != 0) != c.pending:
+			t.Errorf("%s: pending = %v, want %v", c.name, got&dialPending != 0, c.pending)
+		}
+	}
+	f := connected(t, Range{ms(2), ms(2)})
+	f.w.spec.ClogJamBlocksDial = true
+	if got := f.w.net.dial(f.client, "server:7001"); got != codeRefused {
+		t.Errorf("on, missing listener: dial = %d, want codeRefused", got)
+	}
+}
+
+func TestJammedDialIsWritableWhenTheHandshakeFinishes(t *testing.T) {
+	f, id := jamDial(t, true, Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam})
+	id &^= dialPending
+	server := f.w.net.handles[id].(*endpoint).peer
+	if f.w.net.writable(id) || f.w.net.connectAt(id) != server.acceptAt {
+		t.Fatalf("a dial held by the jam is writable = %v, wakes at %s, want not writable until %s", f.w.net.writable(id), time.Duration(f.w.net.connectAt(id)), time.Duration(server.acceptAt))
+	}
+	f.w.now = server.acceptAt
+	if !f.w.net.writable(id) || f.w.net.connectAt(id) != never {
+		t.Fatal("a dial is still waiting when the handshake has finished")
+	}
+	if !f.w.net.writable(f.conn) || f.w.net.connectAt(f.conn) != never {
+		t.Fatal("an ordinary connection waits for writing")
+	}
+}
+
+func TestHealWakesAJammedDial(t *testing.T) {
+	f, id := jamDial(t, true, Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam})
+	id &^= dialPending
+	f.client.wakeAt = never
+	f.w.now += int64(ms(100))
+	f.w.healNetwork()
+	want := f.w.now + int64(ms(2))
+	if got := f.w.net.handles[id].(*endpoint).peer.acceptAt; got != want || f.client.wakeAt != want {
+		t.Fatalf("healed dial connects at %s and wakes the dialer at %s, want %s", time.Duration(got), time.Duration(f.client.wakeAt), time.Duration(want))
+	}
+}
+
+func TestGivingUpOnAJammedDialLeavesNothingAtTheServer(t *testing.T) {
+	f, id := jamDial(t, true, Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam})
+	id &^= dialPending
+	l := f.w.net.listeners["server:7000"]
+	acceptAt := l.backlog[0].acceptAt
+	f.w.net.close(f.client, id)
+	if len(l.backlog) != 0 {
+		t.Fatalf("%d connections left in the backlog after the dial gave up", len(l.backlog))
+	}
+	f.w.now = acceptAt + int64(ms(10))
+	if got := f.w.net.accept(f.server, l.id); got != codeAgain {
+		t.Fatalf("accept after the clog lifts = %d, want codeAgain", got)
+	}
+	if got := f.w.rec.messages[len(f.w.rec.messages)-1]; got.Kind != MessageConnect || got.Lost != lostDialAbandoned {
+		t.Fatalf("connect message = %+v, want it marked lost", got)
+	}
+	if _, ok := f.w.net.handles[id]; ok {
+		t.Fatal("the abandoned dial's handle is still open")
+	}
+}
+
+func TestGivingUpAfterTheHandshakeIsAnOrdinaryClose(t *testing.T) {
+	f, id := jamDial(t, true, Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam})
+	id &^= dialPending
+	l := f.w.net.listeners["server:7000"]
+	f.w.now = l.backlog[0].acceptAt
+	f.w.net.close(f.client, id)
+	if len(l.backlog) != 1 {
+		t.Fatalf("backlog holds %d connections, want the finished handshake to stay", len(l.backlog))
+	}
+	accepted := f.w.net.accept(f.server, l.id)
+	f.w.now += int64(ms(2))
+	if got := f.w.net.read(f.server, accepted, make([]byte, 4)); got != codeEOF {
+		t.Fatalf("read on the accepted connection = %d, want codeEOF from the close", got)
+	}
+}
+
+func TestCrashDuringAJammedDialLeavesNothingAtTheServer(t *testing.T) {
+	f, _ := jamDial(t, true, Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam})
+	l := f.w.net.listeners["server:7000"]
+	f.w.net.drop(f.client)
+	if len(l.backlog) != 0 {
+		t.Fatalf("%d connections left in the backlog after the dialer crashed", len(l.backlog))
+	}
+}
+
+func TestResetLeavesAJammedDialAlone(t *testing.T) {
+	f, id := jamDial(t, true, Fault{Kind: FaultClog, Node: "server", Dir: DirIn, Mode: ClogJam})
+	id &^= dialPending
+	if got := f.w.net.reset(f.client); got != 1 {
+		t.Fatalf("reset %d connections, want only the established one", got)
+	}
+	if ep := f.w.net.handles[id].(*endpoint); ep.gone || ep.peer.gone {
+		t.Fatal("a reset broke a dial that was still waiting for its handshake")
 	}
 }

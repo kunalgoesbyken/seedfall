@@ -66,6 +66,9 @@ func (c *Config) validateNetwork(names map[string]bool) error {
 	if f.ClogPerSec > 0 && len(f.ClogModes) == 0 {
 		return errors.New("config: faults.clog_modes is empty")
 	}
+	if f.ClogJamBlocksDial && f.ClogPerSec > 0 && !slices.Contains(f.ClogModes, ClogJam) {
+		return errors.New("config: faults.clog_jam_blocks_dial needs faults.clog_modes to include jam")
+	}
 	if f.SlowPerSec > 0 && f.SlowFactor <= 1 {
 		return errors.New("config: faults.slow_factor must be greater than 1")
 	}
@@ -304,6 +307,9 @@ func (n *network) releaseAccept(l *listener, ep *endpoint) {
 	}
 	ep.acceptAt = ep.syn.arrival(n.w.now)
 	l.owner.wakeAt = min(l.owner.wakeAt, ep.acceptAt)
+	if ep.peer.dialing {
+		ep.peer.owner.wakeAt = min(ep.peer.owner.wakeAt, ep.acceptAt)
+	}
 	n.w.rec.rearrive(ep.connMsg, ep.acceptAt)
 }
 
