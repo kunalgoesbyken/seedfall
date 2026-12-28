@@ -152,10 +152,23 @@ func TestArtifactDirsDoNotCollideAcrossConfigs(t *testing.T) {
 }
 
 func TestReplayCommandQuotesTheFaultsPath(t *testing.T) {
-	if got, want := ReplayCommand("seedfall.json", 3, filepath.Join("out", "faults.json")), "seedfall replay -c seedfall.json -seed 3 -faults out/faults.json"; got != want {
-		t.Errorf("ReplayCommand = %s, want %s", got, want)
+	tests := []struct{ in, posix, windows string }{
+		{filepath.Join("out", "faults.json"), "out/faults.json", "out/faults.json"},
+		{filepath.Join("my dir", "it's", "faults.json"), `'my dir/it'\''s/faults.json'`, `"my dir/it's/faults.json"`},
+		{filepath.FromSlash("C:/Program Files/app/faults.json"), `'C:/Program Files/app/faults.json'`, `"C:/Program Files/app/faults.json"`},
+		{"my dir/faults.json", `'my dir/faults.json'`, `"my dir/faults.json"`},
+		{"a$b c/faults.json", `'a$b c/faults.json'`, `'a$b c/faults.json'`},
+		{`C:/a"b c/faults.json`, `'C:/a"b c/faults.json'`, `'C:/a"b c/faults.json'`},
+		{"C:/a\u201db c/faults.json", "'C:/a\u201db c/faults.json'", "'C:/a\u201db c/faults.json'"},
+		{"", "''", "''"},
 	}
-	if got, want := ReplayCommand("seedfall.json", 3, filepath.Join("my dir", "it's", "faults.json")), `seedfall replay -c seedfall.json -seed 3 -faults 'my dir/it'\''s/faults.json'`; got != want {
-		t.Errorf("ReplayCommand = %s, want %s", got, want)
+	for _, tt := range tests {
+		want := tt.posix
+		if windowsHost {
+			want = tt.windows
+		}
+		if got := ReplayCommand("seedfall.json", 3, tt.in); got != "seedfall replay -c seedfall.json -seed 3 -faults "+want {
+			t.Errorf("ReplayCommand(%q) = %s, want %s", tt.in, got, want)
+		}
 	}
 }

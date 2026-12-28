@@ -14,6 +14,8 @@ import (
 	"unicode"
 )
 
+const windowsHost = filepath.Separator == '\\'
+
 type ConfigRef struct {
 	Path    string
 	Profile string
@@ -48,13 +50,25 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+func shellQuotePath(path string) string {
+	slashed := filepath.ToSlash(path)
+	quoted := shellQuote(slashed)
+	if windowsHost && slashed != "" && strings.HasPrefix(quoted, "'") && onlyDoubleQuoteSafe(slashed) {
+		return doubleQuote(slashed)
+	}
+	return quoted
+}
+
 func doubleQuote(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
 func doubleQuotable(s string) bool {
-	return strings.Contains(s, `\`) && !strings.Contains(s, `\\`) && !strings.HasSuffix(s, `\`) &&
-		strings.IndexFunc(s, func(r rune) bool { return !doubleQuoteSafe(r) }) < 0
+	return strings.Contains(s, `\`) && !strings.Contains(s, `\\`) && !strings.HasSuffix(s, `\`) && onlyDoubleQuoteSafe(s)
+}
+
+func onlyDoubleQuoteSafe(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return !doubleQuoteSafe(r) }) < 0
 }
 
 func doubleQuoteSafe(r rune) bool {
