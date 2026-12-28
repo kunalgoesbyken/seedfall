@@ -58,6 +58,19 @@
 <pre><code>net overlay: &lt;error&gt;
 </code></pre>
 <p>seedfall could not read the files it patches from <code>$GOROOT/src/net</code>. Your Go install is missing its standard library source. Reinstall Go from <a href="https://go.dev/dl/">https://go.dev/dl/</a>.</p>
+<h3 id="go-runs-from-a-downloaded-toolchain">Go runs from a downloaded toolchain</h3>
+<pre><code>seedfall: copying &lt;GOMODCACHE&gt;/golang.org/toolchain@... to &lt;cache&gt;/seedfall/goroot/... once, because go does not allow patched files inside its module cache
+</code></pre>
+<p>When your <code>go.mod</code> has a <code>toolchain</code> line, or a newer <code>go</code> line than your installed Go, or <code>GOTOOLCHAIN</code> names a version, Go downloads that toolchain into its module cache and runs it from there. Go refuses to build with a patched file inside the module cache. So with <code>&quot;net_overlay&quot;: true</code> or <code>&quot;compat_overlay&quot;: true</code>, seedfall builds with its own copy of that toolchain instead. The first build with a new toolchain version copies it, which takes from a few seconds to a few minutes (about 180 MB), and prints the line above. After that the copy is reused.</p>
+<ul>
+<li>The copy lives in your user cache folder, in <code>seedfall/goroot</code> (<code>%LocalAppData%</code> on Windows, <code>~/.cache</code> on Linux, <code>~/Library/Caches</code> on macOS). It is safe to delete. seedfall makes it again when it needs it.</li>
+<li>seedfall builds the copy in a temporary folder and renames it when it is complete, so a crash or power cut cannot leave a half copy in use. A leftover folder named <code>...tmp-&lt;number&gt;</code> in that folder is safe to delete.</li>
+<li>Your module cache is never changed. A Go that is not in the module cache is used as it is and nothing is copied.</li>
+<li>The binary records the path of the Go it was built with, so a run built with the copy has a different <code>determinism hash</code> than the same run built with another install of the same Go version.</li>
+</ul>
+<pre><code>go runs from &lt;dir&gt; inside its module cache and refuses to build with patched files there, and seedfall has no cache folder for a copy (&lt;error&gt;); set GOROOT to a copy of that folder
+</code></pre>
+<p>seedfall needs a user cache folder to hold the copy and your environment has none (<code>HOME</code> or <code>%LocalAppData%</code> is not set). Set it, or copy the toolchain folder somewhere yourself and set <code>GOROOT</code> to the copy. <code>seedfall doctor</code> shows this as a <code>warn</code> on the <code>net_overlay</code> check.</p>
 <h2 id="building-nodes-for-wasip1">Building nodes for wasip1</h2>
 <h3 id="a-node-does-not-build">A node does not build</h3>
 <pre><code>build &lt;pkg&gt;: exit status 1

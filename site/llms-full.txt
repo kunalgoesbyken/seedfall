@@ -188,7 +188,7 @@ The `skills/` directory holds four skills. They follow the order of a real adopt
 
 `seedfall hook` is a small command that reads a Claude Code hook payload (JSON with `cwd` and `stop_hook_active`) from stdin. It does nothing unless `SEEDFALL_HOOK_SEEDS` is set, for example to `1-20`. It is not installed for you; you only get it by pointing your own hook setup at it.
 
-When the variable is set and `seedfall.json` exists in the payload's `cwd` (or the file named by `SEEDFALL_HOOK_CONFIG`), the command replays the [pinned regressions](verify.md#pinned-regressions), then sweeps those seeds, under the profile named by `SEEDFALL_HOOK_PROFILE` if it is set. On a failure, or a property that was never reached or never true, it prints the seed with the replay and shrink commands to stderr and exits with code 2. A gate that cannot run does not let the stop through either: a config that does not parse or build, a bad `SEEDFALL_HOOK_SEEDS` range or a pinned regression that cannot be loaded print the error to stderr and exit with code 2 as well, because Claude Code only blocks on code 2 and treats any other code as a warning. A missing config file is not an error (the hook exits 0), and neither is an unset `SEEDFALL_HOOK_SEEDS`. If `stop_hook_active` is true it exits 0 without running, so it cannot loop.
+When the variable is set and `seedfall.json` exists in the payload's `cwd` (or the file named by `SEEDFALL_HOOK_CONFIG`), the command replays the [pinned regressions](verify.md#pinned-regressions), then sweeps those seeds, under the profile named by `SEEDFALL_HOOK_PROFILE` if it is set. On a failure, or a property that was never reached or never true, it prints the seed with the replay and shrink commands to stderr and exits with code 2. A gate that cannot run does not let the stop through either: a config that does not parse or build, a bad `SEEDFALL_HOOK_SEEDS` range or a pinned regression that cannot be loaded print the error to stderr and exit with code 2 as well, because Claude Code only blocks on code 2 and treats any other code as a warning. A missing config file is not an error (the hook exits 0), and neither is an unset `SEEDFALL_HOOK_SEEDS`. If `stop_hook_active` is true it exits 0 without running, so it cannot loop, and that holds for a bad flag too: the flags are checked only after `stop_hook_active` has been read, and an unknown flag blocks like any other gate that cannot run. When `SEEDFALL_HOOK_SEEDS` is unset the hook does nothing, whatever its flags.
 
 ## Docs for models
 
@@ -374,23 +374,23 @@ seedfall cause -c seedfall.always.json -seed 1
 ```
 
 ```
-seed 1 fails at t=2.891820635s: client#1: acknowledged write lost: k96=v96, server now answers "NONE"
+seed 1 fails at t=2.8918212s: client#1: acknowledged write lost: k96=v96, server now answers "NONE"
 
 chance of failing when everything after a moment is re-randomized (20 futures each):
 
          0s     5%  ██
   292.108ms     5%  ██                              <- after 292.108ms  partition [client] from the rest until 627.143ms
   722.955ms     0%
-  757.268ms     0%
-  757.268ms    75%  ███████████████████████         <- after 757.268ms  crash server during disk op #56, restart at 1.121388s
+  757.269ms    75%  ███████████████████████
+  757.269ms    75%  ███████████████████████         <- after 757.269ms  crash server during disk op #56, restart at 1.121389s
   1.084433s    75%  ███████████████████████
     1.7052s    65%  ████████████████████
     1.7052s   100%  ██████████████████████████████  <- after 1.7052s  crash server, restart at 1.942589s
   2.711082s   100%  ██████████████████████████████
 
-biggest jump: 0% -> 75% at 757.268ms  <- after 757.268ms  crash server during disk op #56, restart at 1.121388s
+biggest jump: 0% -> 75% at 757.269ms
 
-440 runs in 24.296s
+440 runs in 24.078s
 ```
 
 (Abridged: the full output has one row per moment.)
@@ -403,7 +403,7 @@ For each moment *T*, seedfall replays the seed exactly up to *T*. At the first s
 
 This needs no snapshots. Because replay is exact, "the state at *T*" is reproduced by running the seed to *T*. That is the same property Antithesis's multiverse debugging relies on, with deterministic replay standing in for VM snapshots.
 
-Moments are chosen evenly across the run (`-points`, default 16), plus just before and just after every fault. Each moment gets `-branches` futures (default 20), so the default costs a few hundred runs, all in parallel.
+Moments are chosen evenly across the run (`-points`, default 16), plus just before and just after every fault. A crash during a disk operation happens in the middle of a scheduler step, and a branch starts only between steps, so both of its moments can land after the crash, as they do above. Each moment gets `-branches` futures (default 20), so the default costs a few hundred runs, all in parallel.
 
 Branches are also the basis of [feedback-guided exploration](explore.md), which keeps branching from runs that reached something new.
 
@@ -1460,7 +1460,7 @@ seedfall run -c seedfall.always.json -seeds 1-100
 ```
 
 ```
-FAIL seed 1 at t=2.891820635s (737 scheduler steps, 445ms real)
+FAIL seed 1 at t=2.8918212s (737 scheduler steps, 445ms real)
   client#1: acknowledged write lost: k96=v96, server now answers "NONE"
 ```
 
@@ -2045,7 +2045,7 @@ Run some of them with `-only`:
 seedfall mutate -c seedfall.json -seeds 1-20 -only net_dup_chunk,truncate_not_durable
 ```
 
-`-md mutants.md` also writes the result as a Markdown table, for a pull request or job summary; the [GitHub Action](ci.md#verify-and-mutate) uses it. `-only` picks among these runtime mutants and cannot be combined with `-app`. Over MCP the tool is `seedfall_mutate`, with `config`, optional `seeds` (default `1-100`) and `only`. It returns each mutant's `outcome`, the `killed_by_seed` and `reason` when killed, the `seeds_passed` and how many times the operation was `weakened`.
+`-md mutants.md` also writes the result as a Markdown table, for a pull request or job summary; the [GitHub Action](ci.md#verify-and-mutate) uses it. Text from your program, such as the reason a mutant was killed, sits in a code span on one line, so it cannot add a link, a mention or a heading. `-only` picks among these runtime mutants and cannot be combined with `-app`. Over MCP the tool is `seedfall_mutate`, with `config`, optional `seeds` (default `1-100`) and `only`. It returns each mutant's `outcome`, the `killed_by_seed` and `reason` when killed, the `seeds_passed` and how many times the operation was `weakened`.
 
 ### The new mutants on `examples/ledger`
 
@@ -2142,7 +2142,7 @@ If a library takes a custom dialer or listener, pass these in. hashicorp/raft's 
 
 With `net_overlay`, unmodified programs that call `net.Listen`, `net.Dial`, `net.ListenPacket`, `net.ListenUDP` and `net.DialUDP` use the simulated network, and so do `net/http` servers and clients, and libraries such as hashicorp/raft's stock `NewTCPTransport` and hashicorp/memberlist. `examples/httpkv` is a plain `net/http` server and client with no seedfall imports in the server, and `examples/memberlist` is an unmodified memberlist cluster gossiping over simulated UDP.
 
-How it works: on `wasip1`, Go's `net` package uses an in-process fake network. At build time, seedfall reads that package from your own `GOROOT` and builds an overlay with `go build -overlay`. It makes four exact-text patches: `socket()` is renamed so a seedfall version can wrap it, `accept()` gets a hook for seedfall listeners, and `setReadBuffer` and `setWriteBuffer` accept any size for simulated sockets, because the simulated queues have no size. Then it adds one file to package `net` that sends TCP and UDP sockets to the simulator. Node names resolve through a simulated `/etc/hosts`, and `localhost` means the node itself.
+How it works: on `wasip1`, Go's `net` package uses an in-process fake network. At build time, seedfall reads that package from your own `GOROOT` and builds an overlay with `go build -overlay`. (If your Go runs from a toolchain that Go downloaded into its module cache, seedfall uses a copy of that toolchain, because Go refuses overlays there. See [troubleshooting](troubleshooting.md#go-runs-from-a-downloaded-toolchain).) It makes four exact-text patches: `socket()` is renamed so a seedfall version can wrap it, `accept()` gets a hook for seedfall listeners, and `setReadBuffer` and `setWriteBuffer` accept any size for simulated sockets, because the simulated queues have no size. Then it adds one file to package `net` that sends TCP and UDP sockets to the simulator. Node names resolve through a simulated `/etc/hosts`, and `localhost` means the node itself.
 
 If a future Go release changes those internals, the build fails with a clear "this Go version is not supported yet" error instead of misbehaving. Verified on Go 1.27.
 
@@ -2814,7 +2814,7 @@ seedfall report issue  -report .seedfall/report.html -repo owner/name
 
 `report notify` posts one message with the report's `new` and `regressed` findings, each with its failing seeds, rate, example seed, reason and replay command, to an incoming webhook. The body is `{"text": ..., "content": ...}`, the fields Slack and Discord incoming webhooks read, and the message is cut to Discord's 2000-character limit with a count of the findings left out. `-webhook` falls back to `$SEEDFALL_WEBHOOK` when it is not given, and neither errors, `help`, usage nor `seedfall schema` ever print the URL, which holds the webhook's secret. Each finding sent is recorded in `.seedfall/history.jsonl` against the report it came from, so posting the same report twice sends nothing the second time; an `ongoing` finding is never sent. Because new and regressed come from that history, keep the file between CI runs (see [above](#history-new-ongoing-resolved-regressed)), or every run's findings are new and every run notifies. `-dry-run` prints the message instead.
 
-`report issue` files one GitHub issue per finding with the [`gh` CLI](https://cli.github.com), titled `seedfall finding: <key>`, for example `seedfall finding: assert · client`. The body has the counts, status and class, the reason, the replay and shrink commands, the example seeds, the faults before the failure, the trace tail, the artifacts folder, and the seedfall version, commit and Go version. Text that comes from your program, the finding key and the reason, sits in code spans, and the faults and the trace tail sit in a code fence longer than any run of backticks inside them, so a failure message cannot mention anyone, add a link, a heading or an image, or close the fence. Before filing, it reads the titles of the repository's 1000 most recent open issues and skips a finding whose title is among them, so a finding has one open issue whether or not the history is saved, and gets a new one if it comes back after its issue was closed. `gh` needs to be logged in, or `GH_TOKEN` set, with permission to write issues. `-dry-run` prints each issue without calling `gh`.
+`report issue` files one GitHub issue per finding with the [`gh` CLI](https://cli.github.com), titled `seedfall finding: <key>`, for example `seedfall finding: assert · client`. The title is one line of plain text: line breaks and control characters in the key are removed, and an `@` that would start a mention is written as a full-width `＠`, so a property name cannot mention anyone. A key without those keeps its title exactly, so earlier issues are still found. The body has the counts, status and class, the reason, the replay and shrink commands, the example seeds, the faults before the failure, the trace tail, the artifacts folder, and the seedfall version, commit and Go version. Text that comes from your program, the finding key and the reason, sits in code spans, and the faults and the trace tail sit in a code fence longer than any run of backticks inside them, so a failure message cannot mention anyone, add a link, a heading or an image, or close the fence. Before filing, it reads the titles of the repository's 1000 most recent open issues and skips a finding whose title is among them, so a finding has one open issue whether or not the history is saved, and gets a new one if it comes back after its issue was closed. `gh` needs to be logged in, or `GH_TOKEN` set, with permission to write issues. `-dry-run` prints each issue without calling `gh`.
 
 The HTML report has a **Copy issue markdown** button on every finding with the same body, and the text itself under it, for filing by hand in any tracker.
 
@@ -3160,6 +3160,25 @@ net overlay: <error>
 ```
 
 seedfall could not read the files it patches from `$GOROOT/src/net`. Your Go install is missing its standard library source. Reinstall Go from https://go.dev/dl/.
+
+### Go runs from a downloaded toolchain
+
+```
+seedfall: copying <GOMODCACHE>/golang.org/toolchain@... to <cache>/seedfall/goroot/... once, because go does not allow patched files inside its module cache
+```
+
+When your `go.mod` has a `toolchain` line, or a newer `go` line than your installed Go, or `GOTOOLCHAIN` names a version, Go downloads that toolchain into its module cache and runs it from there. Go refuses to build with a patched file inside the module cache. So with `"net_overlay": true` or `"compat_overlay": true`, seedfall builds with its own copy of that toolchain instead. The first build with a new toolchain version copies it, which takes from a few seconds to a few minutes (about 180 MB), and prints the line above. After that the copy is reused.
+
+- The copy lives in your user cache folder, in `seedfall/goroot` (`%LocalAppData%` on Windows, `~/.cache` on Linux, `~/Library/Caches` on macOS). It is safe to delete. seedfall makes it again when it needs it.
+- seedfall builds the copy in a temporary folder and renames it when it is complete, so a crash or power cut cannot leave a half copy in use. A leftover folder named `...tmp-<number>` in that folder is safe to delete.
+- Your module cache is never changed. A Go that is not in the module cache is used as it is and nothing is copied.
+- The binary records the path of the Go it was built with, so a run built with the copy has a different `determinism hash` than the same run built with another install of the same Go version.
+
+```
+go runs from <dir> inside its module cache and refuses to build with patched files there, and seedfall has no cache folder for a copy (<error>); set GOROOT to a copy of that folder
+```
+
+seedfall needs a user cache folder to hold the copy and your environment has none (`HOME` or `%LocalAppData%` is not set). Set it, or copy the toolchain folder somewhere yourself and set `GOROOT` to the copy. `seedfall doctor` shows this as a `warn` on the `net_overlay` check.
 
 ## Building nodes for wasip1
 
@@ -3521,7 +3540,7 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 | pass | mutant fsync_corrupts | killed by seed 2 |
 ```
 
-Text that comes from your program, such as a failure's reason or a source mutant's change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request.
+Text that comes from your program, such as a failure's reason or a source mutant's change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request. On the terminal the same text is kept on one line and control characters are dropped, so a multi-line reason does not break the table and an escape sequence cannot recolor it.
 
 ## Flags
 

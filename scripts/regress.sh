@@ -82,6 +82,21 @@ expect_shrink() {
   printf '%s  %-8s %-24s shrink seed %s: want %s, got %s\n' "$verdict" "$dir" "$config" "$seed" "$want" "$got"
 }
 
+expect_quoted() {
+  local dir="$1" config="$2" seed="$3"
+  shift 3
+  local at page verdict
+  at="$(cd "$root/examples/$dir" && "$bin" replay -c $config -seed "$seed" 2>&1 | sed -n -E 's/^FAIL seed [0-9]+ at (t=[^ ]+) .*/\1/p')"
+  for page in "$@"; do
+    verdict="PASS"
+    if [ -z "$at" ] || ! grep -qF "$at" "$root/$page"; then
+      verdict="FAIL"
+      failures=$((failures + 1))
+    fi
+    printf '%s  %-8s %-24s %s quotes seed %s failing at %s\n' "$verdict" "$dir" "$config" "$page" "$seed" "$at"
+  done
+}
+
 expect_explore() {
   local dir="$1" config="$2" flags="$3" want="$4"
   local out status got="pass"
@@ -201,6 +216,7 @@ expect_replay kvlog seedfall.always.json      1 torntail.faults.json fail
 expect_replay kvlog seedfall.always.json      1 .seedfall/failures/seedfall.always-seed-1/faults.json fail
 expect_pinned kvlog seedfall.fixed.json pass
 expect_shrink kvlog seedfall.always.json      1 "2 faults, 991ms, 63 workload ops"
+expect_quoted kvlog seedfall.always.json      1 docs/getting-started.md docs/cause.md site/index.html
 expect_timeline kvlog seedfall.always.json    1 538
 expect_logs kvlog seedfall.always.json 1 "-node server" 8
 expect_logs kvlog seedfall.always.json 1 "-net-trace -grep refused|reset" 92
