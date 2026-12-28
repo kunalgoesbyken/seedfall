@@ -19,7 +19,7 @@ func (w *world) ioCrashDue(n *node) (int64, bool) {
 	if !crash {
 		return 0, false
 	}
-	until := w.now + delay
+	until := w.after(delay)
 	w.ioFaults = append(w.ioFaults, Fault{At: Duration(w.now), Kind: FaultCrashIO, Node: n.name(), Op: n.ops, Until: Duration(until)})
 	return until, true
 }

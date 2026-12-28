@@ -202,12 +202,12 @@ func (w *world) applyOp(o Op, p opPlan, n *node) {
 		n.pausedTo = min(n.pausedTo, w.now)
 		w.trace.about(w.now, nodeLine(o.Node), "operator resumes %s", o.Node)
 	case OpPartition:
-		w.inject(&Fault{At: Duration(w.now), Kind: FaultPartition, Side: p.side, Until: Duration(w.now + int64(p.span))})
+		w.inject(&Fault{At: Duration(w.now), Kind: FaultPartition, Side: p.side, Until: Duration(w.after(int64(p.span)))})
 	case OpHeal:
 		w.healNetwork()
 		w.trace.add(w.now, "operator heals the network, partitions, clogs and slow nodes end")
 	case OpSlow:
-		w.inject(&Fault{At: Duration(w.now), Kind: FaultSlow, Node: o.Node, Factor: p.factor, Until: Duration(w.now + int64(p.span))})
+		w.inject(&Fault{At: Duration(w.now), Kind: FaultSlow, Node: o.Node, Factor: p.factor, Until: Duration(w.after(int64(p.span)))})
 	case OpClockJump:
 		w.inject(&Fault{At: Duration(w.now), Kind: FaultClockJump, Node: o.Node, Shift: Duration(p.shift)})
 	case OpSetArgs:
@@ -236,7 +236,7 @@ func (w *world) operatorCrash(o Op, n *node, until int64) {
 }
 
 func (w *world) operatorRestart(o Op, p opPlan, n *node) {
-	until := w.now + int64(p.span)
+	until := w.after(int64(p.span))
 	switch {
 	case n.live != nil:
 		w.operatorCrash(o, n, until)

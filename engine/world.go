@@ -339,7 +339,7 @@ func (w *world) moduleConfig(inst *instance) wazero.ModuleConfig {
 			w.hostCall(inst, "clock_nanotime", "", t)
 			return t
 		}, 1).
-		WithNanosleep(func(ns int64) { w.park(inst, w.now+w.stretch(max(ns, 0), n)) }).
+		WithNanosleep(func(ns int64) { w.park(inst, w.after(w.stretch(max(ns, 0), n))) }).
 		WithFSConfig(wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(n.fs, "/"))
 	for _, k := range sortedKeys(n.spec.Env) {
 		cfg = cfg.WithEnv(k, n.spec.Env[k])
@@ -449,7 +449,7 @@ func (w *world) handle(ev event) {
 		w.finished = true
 		w.trace.about(w.now, instLine(ev.inst), "finally check %s passed", ev.inst.label)
 	case w.supervised(n, ev.err):
-		n.restartAt = w.now + int64(uniform(w.sched, w.spec.RestartAfter))
+		n.restartAt = w.after(int64(uniform(w.sched, w.spec.RestartAfter)))
 		w.trace.about(w.now, instLine(ev.inst), "%s exited (%v), supervisor restarts it at %s", ev.inst.label, ev.err, fmtTime(n.restartAt))
 	case exitedCleanly(ev.err):
 		w.fail(Failure{Class: FailExit, Node: n.name()}, fmt.Sprintf("%s exited", ev.inst.label))

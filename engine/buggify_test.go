@@ -171,6 +171,28 @@ func TestQuietForSaturatesInsteadOfWrapping(t *testing.T) {
 	}
 }
 
+func TestAfterSaturatesInsteadOfWrapping(t *testing.T) {
+	tests := []struct {
+		name string
+		now  int64
+		d    int64
+		want int64
+	}{
+		{"a duration", int64(time.Second), int64(2 * time.Second), int64(3 * time.Second)},
+		{"zero", int64(time.Second), 0, int64(time.Second)},
+		{"the largest duration", int64(time.Second), math.MaxInt64, never},
+		{"the largest duration that fits", int64(time.Second), never - int64(time.Second), never},
+		{"one more than fits", int64(time.Second), never - int64(time.Second) + 1, never},
+		{"the largest duration at time zero", 0, math.MaxInt64, never},
+	}
+	for _, tt := range tests {
+		w := &world{now: tt.now}
+		if got := w.after(tt.d); got != tt.want {
+			t.Errorf("%s: after(%d) at %d = %d, want %d", tt.name, tt.d, tt.now, got, tt.want)
+		}
+	}
+}
+
 func TestBuggifyReplaysOnlyPlannedFirings(t *testing.T) {
 	site := enabledSite(t, 11)
 	w, inst := buggifyWorld(11)

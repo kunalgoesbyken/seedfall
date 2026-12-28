@@ -146,7 +146,7 @@ func (w *world) syncWait(n *node) {
 	if d <= 0 {
 		return
 	}
-	w.park(n.live, w.now+w.stretch(int64(d), n))
+	w.park(n.live, w.after(w.stretch(int64(d), n)))
 }
 
 func (w *world) diskFull(n *node, p string, kept, size int) {
