@@ -16,6 +16,8 @@ const issueLabel = "seedfall finding"
 
 func IssueTitle(f Finding) string { return issueLabel + ": " + noMentions(Plain(f.Key)) }
 
+func chatText(s string) string { return strings.ReplaceAll(noMentions(Plain(s)), "<", fullwidthLess) }
+
 func noMentions(s string) string {
 	runes := []rune(s)
 	for i, r := range runes {
@@ -26,7 +28,10 @@ func noMentions(s string) string {
 	return string(runes)
 }
 
-const fullwidthAt = '\uff20'
+const (
+	fullwidthAt   = '\uff20'
+	fullwidthLess = "\uff1c"
+)
 
 func isMentionStart(r rune) bool {
 	return r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r))

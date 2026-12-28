@@ -17,7 +17,11 @@ func Plain(s string) string {
 func Cell(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
 func Code(s string) string {
-	return "`" + strings.ReplaceAll(Plain(s), "`", "'") + "`"
+	plain := Plain(s)
+	if plain == "" {
+		return ""
+	}
+	return "`" + strings.ReplaceAll(plain, "`", "'") + "`"
 }
 
 func Fenced(lines []string) string {

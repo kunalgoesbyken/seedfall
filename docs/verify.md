@@ -122,7 +122,7 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 | pass | mutant fsync_corrupts | killed by seed 2 |
 ```
 
-Text that comes from your program, such as a failure's reason or a source mutant's change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request. On the terminal the same text is kept on one line and control characters are dropped, so a multi-line reason does not break the table and an escape sequence cannot recolor it.
+Text that comes from your program, such as a failure's reason or a source mutant's location and change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request. On the terminal the same text is kept on one line and control characters are dropped, so a multi-line reason does not break the table and an escape sequence cannot recolor it.
 
 ## Flags
 

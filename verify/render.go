@@ -52,7 +52,7 @@ func (p Proof) rows(quote func(string) string) []row {
 	out = append(out, sweepRow("fresh sweep", p.Sweep, quote, cleanSweep))
 	out = append(out, sweepRow("determinism", p.Determinism, quote, func(*Sweep) string { return "every seed ran twice with identical host calls and traces" }))
 	for _, m := range p.Mutants {
-		out = append(out, row{mark(m.Outcome != engine.MutantSurvived), "mutant " + cmp.Or(string(m.Mutation), m.Location), mutantResult(m, quote)})
+		out = append(out, row{mark(m.Outcome != engine.MutantSurvived), "mutant " + cmp.Or(string(m.Mutation), quote(m.Location)), mutantResult(m, quote)})
 	}
 	if p.MutantError != "" {
 		out = append(out, row{mark(false), "source mutants", quote(p.MutantError)})

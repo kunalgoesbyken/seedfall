@@ -147,10 +147,10 @@ func runMutate(a mutateArgs) (mutateView, error) {
 	opts := engine.SweepOptions{Jobs: a.jobs}
 	base := engine.Sweep(r, lo, hi, opts)
 	if base.First != nil {
-		return mutateView{}, fmt.Errorf("the unmutated system already fails on seed %d (%s); fix that first", base.First.Seed, base.First.Reason)
+		return mutateView{}, fmt.Errorf("the unmutated system already fails on seed %d (%s); fix that first", base.First.Seed, report.Plain(base.First.Reason))
 	}
 	if unmet := base.Coverage.Unmet(); len(unmet) > 0 {
-		return mutateView{}, fmt.Errorf("the unmutated system leaves %d properties never reached or never true in seeds %s (%s); run seedfall run -c %s -seeds %s for the table, and fix that first", len(unmet), a.Seeds, strings.Join(unmet, ", "), a.ref(), a.Seeds)
+		return mutateView{}, fmt.Errorf("the unmutated system leaves %d properties never reached or never true in seeds %s (%s); run seedfall run -c %s -seeds %s for the table, and fix that first", len(unmet), a.Seeds, report.Plain(strings.Join(unmet, ", ")), a.ref(), a.Seeds)
 	}
 	var out mutateView
 	if a.App {
