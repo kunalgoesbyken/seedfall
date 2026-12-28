@@ -305,7 +305,7 @@ func (n *network) releaseAccept(l *listener, ep *endpoint) {
 	if ep.syn.hold <= n.w.now {
 		return
 	}
-	ep.acceptAt = ep.syn.arrival(n.w.now)
+	ep.acceptAt = ep.syn.release(n.w.now)
 	l.owner.wakeAt = min(l.owner.wakeAt, ep.acceptAt)
 	if ep.peer.dialing {
 		ep.peer.owner.wakeAt = min(ep.peer.owner.wakeAt, ep.acceptAt)
@@ -324,7 +324,7 @@ func (n *network) releaseInbox(ep *endpoint) {
 	}
 	for i := first; i < len(ep.inbox); i++ {
 		c := &ep.inbox[i]
-		prev = max(c.arrival(n.w.now), prev)
+		prev = max(c.release(n.w.now), prev)
 		c.at = prev
 		n.w.rec.rearrive(c.msg, c.at)
 	}

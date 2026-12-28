@@ -50,6 +50,11 @@ func (t transit) arrival(healed int64) int64 {
 	return max(t.free, min(t.hold, healed)+t.tail)
 }
 
+func (t *transit) release(now int64) int64 {
+	t.hold = min(t.hold, now)
+	return t.arrival(now)
+}
+
 type chunk struct {
 	transit
 	at   int64

@@ -332,6 +332,11 @@ func TestHealReleasesTrafficHeldByAFault(t *testing.T) {
 		if got := arrivals(f.w.net.endpoint(f.server, f.peer)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: arrivals %v, want %v", c.name, got, c.want)
 		}
+		f.w.now += milli
+		f.w.healNetwork()
+		if got := arrivals(f.w.net.endpoint(f.server, f.peer)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: a second heal moved the arrivals to %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
@@ -375,8 +380,10 @@ func TestHealReleasesAJammedAccept(t *testing.T) {
 	if got := l.backlog[0].acceptAt; got != want || f.server.wakeAt != want {
 		t.Fatalf("jammed connection is accepted at %s and wakes the listener at %s, want %s", time.Duration(got), time.Duration(f.server.wakeAt), time.Duration(want))
 	}
-	if f.w.now = want; f.w.net.accept(f.server, l.id) < 0 {
-		t.Fatal("the released connection cannot be accepted")
+	f.w.now = want
+	f.w.healNetwork()
+	if f.w.net.accept(f.server, l.id) < 0 {
+		t.Fatal("the released connection cannot be accepted after a second heal")
 	}
 }
 
