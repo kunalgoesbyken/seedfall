@@ -43,9 +43,13 @@ func probeBuild(source string, netOverlay bool) error {
 		}
 		args = append(args, "-overlay", overlay)
 	}
-	cmd := exec.Command("go", append(args, "-o", filepath.Join(dir, "probe.wasm"), ".")...)
+	goBin, env, err := guestGo(dir, netOverlay, "GOWORK=off")
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(goBin, append(args, "-o", filepath.Join(dir, "probe.wasm"), ".")...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off")
+	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}

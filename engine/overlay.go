@@ -55,7 +55,7 @@ func goEnv(dir, key string) (string, error) {
 }
 
 func overlayDirs(dir string) (string, string, error) {
-	goroot, err := goEnv(dir, "GOROOT")
+	goroot, _, err := guestGoroot(dir)
 	if err != nil {
 		return "", "", err
 	}
