@@ -169,13 +169,17 @@ func hostModule(ctx context.Context, rt wazero.Runtime) error {
 		w.hostCall(w.instance(ctx), "net_listen", addr, int64(id))
 		return id
 	})
-	export("net_dial", func(ctx context.Context, m api.Module, p, n uint32) int32 {
-		w := worldOf(ctx)
-		addr := string(readBytes(m, p, n))
-		id := w.net.dial(w.instance(ctx), addr)
-		w.hostCall(w.instance(ctx), "net_dial", addr, int64(id))
-		return id
-	})
+	dial := func(exported string, call func(*network, *instance, string) int32) {
+		export(exported, func(ctx context.Context, m api.Module, p, n uint32) int32 {
+			w := worldOf(ctx)
+			addr := string(readBytes(m, p, n))
+			id := call(w.net, w.instance(ctx), addr)
+			w.hostCall(w.instance(ctx), "net_dial", addr, int64(id))
+			return id
+		})
+	}
+	dial("net_dial", (*network).dial)
+	dial("net_dial_wait", (*network).dialWait)
 	export("net_accept", func(ctx context.Context, id int32) int32 {
 		w := worldOf(ctx)
 		conn := w.net.accept(w.instance(ctx), id)

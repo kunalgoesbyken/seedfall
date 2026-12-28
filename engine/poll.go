@@ -144,6 +144,9 @@ func (w *world) subscriptionReady(inst *instance, s subscription) bool {
 	case eventFdRead:
 		id, ok := inst.fds[s.fd]
 		return !ok || w.net.readable(id)
+	case eventFdWrite:
+		id, ok := inst.fds[s.fd]
+		return !ok || w.net.writable(id)
 	}
 	return true
 }
@@ -156,6 +159,8 @@ func (w *world) wakeTime(inst *instance, subs []subscription) int64 {
 			wake = min(wake, s.deadline)
 		case eventFdRead:
 			wake = min(wake, w.net.nextArrival(inst.fds[s.fd]))
+		case eventFdWrite:
+			wake = min(wake, w.net.connectAt(inst.fds[s.fd]))
 		}
 	}
 	return wake
@@ -189,6 +194,18 @@ func (n *network) readable(id int32) bool {
 		return false
 	}
 	return true
+}
+
+func (n *network) writable(id int32) bool {
+	ep, ok := n.handles[id].(*endpoint)
+	return !ok || !ep.connecting(n.w.now)
+}
+
+func (n *network) connectAt(id int32) int64 {
+	if ep, ok := n.handles[id].(*endpoint); ok && ep.connecting(n.w.now) {
+		return ep.peer.acceptAt
+	}
+	return never
 }
 
 func (n *network) nextArrival(id int32) int64 {

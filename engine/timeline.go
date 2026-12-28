@@ -139,6 +139,13 @@ func (r *recorder) message(m Message) int {
 	return len(r.messages)
 }
 
+func (r *recorder) lose(id int, why string) {
+	if r == nil || id == 0 {
+		return
+	}
+	r.messages[id-1].Lost = why
+}
+
 func (r *recorder) read(id int, now int64) {
 	if r == nil || id == 0 || r.messages[id-1].Read >= 0 {
 		return
