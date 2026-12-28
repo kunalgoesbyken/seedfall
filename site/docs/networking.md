@@ -45,9 +45,11 @@ Both options behave the same way:
 - A crashed node's open connections send EOF to their peers, the same as a clean close, and connections it had not accepted yet are reset.
 - A reset, such as one from a `net_reset` fault, reaches your code as `ECONNRESET` through `net_overlay` and `sim` alike, so `errors.Is(err, syscall.ECONNRESET)` works on a read, a write or a `net.OpError`. As on Linux, the first read or write that sees the reset fails with `ECONNRESET` and later writes fail with `EPIPE`, and a write to a peer that closed cleanly fails with `EPIPE`. A write hears that the peer closed or crashed only when its FIN or reset could have arrived: before that, including while a partition holds the news, the write succeeds and its bytes are dropped. A write on a connection you closed yourself fails at once.
 
-## Known limit: dialing into a jam
+## Dialing into a jam
 
-A dial returns a connected socket at once, whatever the link looks like. When a `jam` clog holds the path, the server accepts the connection only after the clog lifts, but the dialer does not wait for that. So `net.DialTimeout`, a context deadline on a dial and `Dialer.Timeout` never fire for a jam; the program sees its first read or write wait instead. Code that handles a dial timeout is not exercised by this fault. A partition or a `stop` clog refuses the dial with `ECONNREFUSED`, which does reach the program. See [faults.md](faults.md#network-faults).
+By default a dial returns a connected socket at once, whatever the link looks like. When a `jam` clog holds the path, the server accepts the connection only after the clog lifts, but the dialer does not wait for that. So `net.DialTimeout`, a context deadline on a dial and `Dialer.Timeout` never fire for a jam; the program sees its first read or write wait instead. Code that handles a dial timeout is not exercised by this fault. A partition or a `stop` clog refuses the dial with `ECONNREFUSED`, which does reach the program.
+
+`"faults": { "clog_jam_blocks_dial": true }` makes the dial wait like a real connect. It blocks until the clog lifts, returns the usual `net` timeout or context error when a deadline or a cancel comes first, and leaves nothing behind at the server when it gives up. This works through `net_overlay`. `sim.Dial` is unchanged and still returns at once, so use `net_overlay` to test dial timeouts. The option is off by default so that existing seeds keep their runs. See [faults.md](faults.md#network-faults).
 
 ## UDP
 
