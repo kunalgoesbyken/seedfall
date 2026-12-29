@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +54,7 @@ type FaultSpec struct {
 	ClogFor             Range    `json:"clog_for"`
 	ClogModes           []string `json:"clog_modes"`
 	ClogDelay           Range    `json:"clog_delay"`
+	ClogJamBlocksDial   bool     `json:"clog_jam_blocks_dial,omitempty" jsonschema:"with net_overlay, a dial into a jam clog waits for the handshake, so net.DialTimeout, a dial context and Dialer.Timeout can fire, instead of returning a connected socket at once; sim.Dial is not changed"`
 	SwizzlePerSec       float64  `json:"swizzle_per_sec"`
 	ResetPerSec         float64  `json:"reset_per_sec"`
 	SlowPerSec          float64  `json:"slow_per_sec"`
@@ -192,7 +192,7 @@ func Load(ref ConfigRef) (*Config, error) {
 			return nil, err
 		}
 	}
-	if err := decodeConfig(b, &cfg); err != nil {
+	if err := DecodeStrict(b, &cfg); err != nil {
 		return nil, fmt.Errorf("%s: %w", ref, err)
 	}
 	cfg.Dir, cfg.Path, cfg.Profile, cfg.Sets, cfg.resolved = filepath.Dir(ref.Path), ref.Path, ref.Profile, ref.Sets, b
@@ -203,12 +203,6 @@ func Load(ref ConfigRef) (*Config, error) {
 		return nil, err
 	}
 	return &cfg, nil
-}
-
-func decodeConfig(b []byte, cfg *Config) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	return dec.Decode(cfg)
 }
 
 func (c *Config) validate() error {

@@ -27,6 +27,7 @@ const (
 	eventSize        = 32
 	errnoSuccess     = 0
 	errnoConnRefused = 14
+	errnoConnReset   = 15
 	errnoFault       = 21
 	errnoIO          = 29
 	errnoNoSpace     = 51
@@ -143,6 +144,9 @@ func (w *world) subscriptionReady(inst *instance, s subscription) bool {
 	case eventFdRead:
 		id, ok := inst.fds[s.fd]
 		return !ok || w.net.readable(id)
+	case eventFdWrite:
+		id, ok := inst.fds[s.fd]
+		return !ok || w.net.writable(id)
 	}
 	return true
 }
@@ -155,6 +159,8 @@ func (w *world) wakeTime(inst *instance, subs []subscription) int64 {
 			wake = min(wake, s.deadline)
 		case eventFdRead:
 			wake = min(wake, w.net.nextArrival(inst.fds[s.fd]))
+		case eventFdWrite:
+			wake = min(wake, w.net.connectAt(inst.fds[s.fd]))
 		}
 	}
 	return wake
@@ -188,6 +194,18 @@ func (n *network) readable(id int32) bool {
 		return false
 	}
 	return true
+}
+
+func (n *network) writable(id int32) bool {
+	ep, ok := n.handles[id].(*endpoint)
+	return !ok || !ep.connecting(n.w.now)
+}
+
+func (n *network) connectAt(id int32) int64 {
+	if ep, ok := n.handles[id].(*endpoint); ok && ep.connecting(n.w.now) {
+		return ep.peer.acceptAt
+	}
+	return never
 }
 
 func (n *network) nextArrival(id int32) int64 {
@@ -292,7 +310,7 @@ func (f *netFile) readResult(n int32) (int, fsapi.Errno) {
 	case codeEOF:
 		return 0, 0
 	case codeReset:
-		return 0, fsapi.EIO
+		return f.sockErr(errnoConnReset)
 	case codeRefused:
 		return f.sockErr(errnoConnRefused)
 	case codeBadFD:
@@ -316,7 +334,9 @@ func (f *netFile) Write(buf []byte) (int, fsapi.Errno) {
 		code = f.call("net_write", f.w.net.write(f.inst, f.id, data))
 	}
 	switch code {
-	case codeReset, codeNoDest:
+	case codeReset:
+		return f.sockErr(errnoConnReset)
+	case codeNoDest:
 		return 0, fsapi.EIO
 	case codePipe:
 		return f.sockErr(errnoPipe)

@@ -47,7 +47,7 @@ Run some of them with `-only`:
 seedfall mutate -c seedfall.json -seeds 1-20 -only net_dup_chunk,truncate_not_durable
 ```
 
-`-md mutants.md` also writes the result as a Markdown table, for a pull request or job summary; the [GitHub Action](ci.md#verify-and-mutate) uses it. `-only` picks among these runtime mutants and cannot be combined with `-app`. Over MCP the tool is `seedfall_mutate`, with `config`, optional `seeds` (default `1-100`) and `only`. It returns each mutant's `outcome`, the `killed_by_seed` and `reason` when killed, the `seeds_passed` and how many times the operation was `weakened`.
+`-md mutants.md` also writes the result as a Markdown table, for a pull request or job summary; the [GitHub Action](ci.md#verify-and-mutate) uses it. Text from your program, such as the reason a mutant was killed, sits in a code span on one line, so it cannot add a link, a mention or a heading. `-only` picks among these runtime mutants and cannot be combined with `-app`. Over MCP the tool is `seedfall_mutate`, with `config`, optional `seeds` (default `1-100`) and `only`. It returns each mutant's `outcome`, the `killed_by_seed` and `reason` when killed, the `seeds_passed` and how many times the operation was `weakened`.
 
 ### The new mutants on `examples/ledger`
 
@@ -107,4 +107,4 @@ seedfall cannot tell whether a mutated line ever ran, so a source mutant has no 
 - **SURVIVED**: every seed passed even though the operation was weakened. Either your checks miss the broken guarantee (acknowledged data loss, a duplicated request, a timeout computed from a clock that ran backwards), or your faults never hit the window where it matters. Raise `crash_per_sec` or `crash_on_io`, lengthen the run, or strengthen the invariant. `seedfall mutate` exits non-zero when any mutant survives.
 - **not exercised**: the weakened operation never ran, or had no effect in this configuration. For example, `dirsync_noop` without `strict_dirs`.
 
-The baseline must pass first; otherwise mutants would be killed by the existing bug.
+The baseline must pass first; otherwise mutants would be killed by the existing bug. That means no seed fails and no property is left never reached or never true, as `seedfall run` requires; `mutate` stops with an error naming the properties instead of printing `baseline: ... pass`. A short `-seeds` range may miss a rare property, so widen it.

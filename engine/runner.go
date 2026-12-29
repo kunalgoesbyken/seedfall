@@ -239,7 +239,7 @@ func (r *Runner) run(seed uint64, s Schedule, o runOptions) Result {
 	w := &world{
 		cfg: r.cfg, seed: seed, ctx: ctx, cancel: cancel, rt: r.rt,
 		sched: streams(seed, "sched"), netRand: streams(seed, "net"), diskRand: streams(seed, "disk"), latRand: streams(seed, "disklatency"), mutantRand: streams(seed, "mutant"),
-		events: make(chan event), faults: slices.Clone(s.Faults), ops: sortedOps(s.Operator), horizon: int64(cmp.Or(s.Duration, r.cfg.Duration)), opsLimit: s.Ops, trace: &tracer{detail: o.record || o.debug != nil}, compiled: r.compiled,
+		events: make(chan event), faults: sortedFaults(s.Faults), ops: sortedOps(s.Operator), horizon: int64(cmp.Or(s.Duration, r.cfg.Duration)), opsLimit: s.Ops, trace: &tracer{detail: o.record || o.debug != nil}, compiled: r.compiled,
 		upgrades: r.upgrades, explicit: o.explicit, ioRand: streams(seed, "io"), udpRand: streams(seed, "udp"), props: properties{}, spec: r.cfg.Faults.forSeed(seed), branches: s.Branches, probe: o.probe,
 		mutation: r.Mutation, weakened: func() { r.weakened.Add(1) }, shielded: map[string]bool{}, deadline: never,
 		history: history{model: r.cfg.Checker.Model}, calls: newHostCalls(o.capture), netTrace: r.NetTrace, debug: o.debug,
@@ -355,8 +355,12 @@ func instLine(inst *instance) TraceLine {
 
 func mergeFaults(planned, observed []Fault) []Fault {
 	out := slices.DeleteFunc(slices.Clone(planned), func(f Fault) bool { return observedAtRuntime(f.Kind) })
-	out = append(out, observed...)
-	slices.SortStableFunc(out, func(a, b Fault) int { return int(a.At - b.At) })
+	return sortedFaults(append(out, observed...))
+}
+
+func sortedFaults(faults []Fault) []Fault {
+	out := slices.Clone(faults)
+	slices.SortStableFunc(out, func(a, b Fault) int { return cmp.Compare(a.At, b.At) })
 	return out
 }
 

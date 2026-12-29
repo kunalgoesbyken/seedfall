@@ -87,7 +87,7 @@ func (r *Runner) SaveArtifacts(seed uint64, s Schedule, opts ArtifactOptions) (A
 }
 
 func ReplayCommand(config string, seed uint64, faults string) string {
-	return fmt.Sprintf("seedfall replay -c %s -seed %d -faults %s", config, seed, shellQuote(filepath.ToSlash(faults)))
+	return fmt.Sprintf("seedfall replay -c %s -seed %d -faults %s", config, seed, shellQuotePath(filepath.ToSlash(faults)))
 }
 
 func (a *Artifact) write(res Result, tl *Timeline, s Schedule, disks []Disk, title string) error {

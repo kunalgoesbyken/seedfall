@@ -314,3 +314,19 @@ func TestReadingHistoryNamesTheUnparsableLine(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainKeepsOrdinaryTextAndDropsWhatBreaksALine(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"assert · client", "assert · client"},
+		{"données (1) | x", "données (1) | x"},
+		{"", ""},
+		{"a\nb\r\n\tc  d", "a b c d"},
+		{"\u2028a\u0085b", "a b"},
+		{"red\x1b[31m\x07\x00 end", "red[31m end"},
+	}
+	for _, tt := range tests {
+		if got := Plain(tt.in); got != tt.want {
+			t.Errorf("Plain(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}

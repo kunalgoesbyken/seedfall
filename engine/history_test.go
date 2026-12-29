@@ -2,8 +2,10 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,24 +23,38 @@ type op struct {
 
 func record(t *testing.T, model string, ops []op) *history {
 	t.Helper()
+	type step struct {
+		at  int64
+		ret bool
+		i   int
+	}
+	var steps []step
+	for i, o := range ops {
+		steps = append(steps, step{o.call, false, i})
+		if !o.pending {
+			steps = append(steps, step{o.ret, true, i})
+		}
+	}
+	slices.SortStableFunc(steps, func(a, b step) int {
+		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(boolInt(a.ret), boolInt(b.ret)))
+	})
 	h := &history{model: model}
 	ids := make([]int32, len(ops))
-	for i, o := range ops {
-		raw, _ := json.Marshal(map[string]any{"client": o.client, "f": o.f, "key": o.key, "value": o.in})
-		id, err := h.call(o.call, raw, "client#1")
-		if err != nil {
-			t.Fatalf("op %d rejected: %v", i, err)
-		}
-		ids[i] = id
-	}
-	for i, o := range ops {
-		if o.pending {
+	for _, s := range steps {
+		o := ops[s.i]
+		if s.ret {
+			out, _ := json.Marshal(o.out)
+			if err := h.complete(s.at, ids[s.i], out, o.outcome); err != nil {
+				t.Fatalf("op %d output rejected: %v", s.i, err)
+			}
 			continue
 		}
-		out, _ := json.Marshal(o.out)
-		if err := h.complete(o.ret, ids[i], out, o.outcome); err != nil {
-			t.Fatalf("op %d output rejected: %v", i, err)
+		raw, _ := json.Marshal(map[string]any{"client": o.client, "f": o.f, "key": o.key, "value": o.in})
+		id, err := h.call(s.at, raw, "client#1")
+		if err != nil {
+			t.Fatalf("op %d rejected: %v", s.i, err)
 		}
+		ids[s.i] = id
 	}
 	return h
 }
@@ -92,6 +108,55 @@ func TestLinearizabilityVerdicts(t *testing.T) {
 		{"a failed write must not be seen", []op{with(put(1, "x", "1", 0, 10), outcomeFailed), get(2, "x", "1", 20, 30)}, false},
 		{"an unknown read is ignored", []op{put(1, "x", "1", 0, 10), with(get(2, "x", "bogus", 20, 30), outcomeUnknown)}, true},
 	})
+}
+
+func TestOperationsAtTheSameInstant(t *testing.T) {
+	type event struct {
+		op  int
+		ret bool
+		out string
+	}
+	tests := []struct {
+		name   string
+		events []event
+		ok     bool
+	}{
+		{"read invoked right after an acknowledged write misses it", []event{{0, false, ""}, {0, true, ""}, {1, false, ""}, {1, true, ""}}, false},
+		{"read invoked before the write returned may miss it", []event{{0, false, ""}, {1, false, ""}, {0, true, ""}, {1, true, ""}}, true},
+		{"read invoked before the write returned and returned after it may miss it", []event{{1, false, ""}, {0, false, ""}, {0, true, ""}, {1, true, ""}}, true},
+		{"read invoked right after an acknowledged write sees it", []event{{0, false, ""}, {0, true, ""}, {1, false, ""}, {1, true, "1"}}, true},
+	}
+	calls := []string{`{"client":1,"f":"put","key":"x","value":"1"}`, `{"client":1,"f":"get","key":"x"}`}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := &history{model: defaultModel}
+			ids := map[int]int32{}
+			for _, e := range tt.events {
+				if !e.ret {
+					ids[e.op], _ = h.call(7, []byte(calls[e.op]), "client#1")
+					continue
+				}
+				out, _ := json.Marshal(e.out)
+				if err := h.complete(7, ids[e.op], out, outcomeOk); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := h.check(); got.Ok != tt.ok {
+				t.Fatalf("ok %v, want %v", got.Ok, tt.ok)
+			}
+			var buf bytes.Buffer
+			if err := WriteHistory(&buf, h.ops); err != nil {
+				t.Fatal(err)
+			}
+			again, err := ReadHistory(&buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := CheckHistory(defaultModel, again); err != nil || got.Ok != tt.ok {
+				t.Fatalf("after a round trip: ok %v, %v, want %v", got.Ok, err, tt.ok)
+			}
+		})
+	}
 }
 
 func TestModelVerdicts(t *testing.T) {

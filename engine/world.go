@@ -169,13 +169,17 @@ func hostModule(ctx context.Context, rt wazero.Runtime) error {
 		w.hostCall(w.instance(ctx), "net_listen", addr, int64(id))
 		return id
 	})
-	export("net_dial", func(ctx context.Context, m api.Module, p, n uint32) int32 {
-		w := worldOf(ctx)
-		addr := string(readBytes(m, p, n))
-		id := w.net.dial(w.instance(ctx), addr)
-		w.hostCall(w.instance(ctx), "net_dial", addr, int64(id))
-		return id
-	})
+	dial := func(exported string, call func(*network, *instance, string) int32) {
+		export(exported, func(ctx context.Context, m api.Module, p, n uint32) int32 {
+			w := worldOf(ctx)
+			addr := string(readBytes(m, p, n))
+			id := call(w.net, w.instance(ctx), addr)
+			w.hostCall(w.instance(ctx), "net_dial", addr, int64(id))
+			return id
+		})
+	}
+	dial("net_dial", (*network).dial)
+	dial("net_dial_wait", (*network).dialWait)
 	export("net_accept", func(ctx context.Context, id int32) int32 {
 		w := worldOf(ctx)
 		conn := w.net.accept(w.instance(ctx), id)
@@ -339,7 +343,7 @@ func (w *world) moduleConfig(inst *instance) wazero.ModuleConfig {
 			w.hostCall(inst, "clock_nanotime", "", t)
 			return t
 		}, 1).
-		WithNanosleep(func(ns int64) { w.park(inst, w.now+w.stretch(max(ns, 0), n)) }).
+		WithNanosleep(func(ns int64) { w.park(inst, w.after(w.stretch(max(ns, 0), n))) }).
 		WithFSConfig(wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(n.fs, "/"))
 	for _, k := range sortedKeys(n.spec.Env) {
 		cfg = cfg.WithEnv(k, n.spec.Env[k])
@@ -449,7 +453,7 @@ func (w *world) handle(ev event) {
 		w.finished = true
 		w.trace.about(w.now, instLine(ev.inst), "finally check %s passed", ev.inst.label)
 	case w.supervised(n, ev.err):
-		n.restartAt = w.now + int64(uniform(w.sched, w.spec.RestartAfter))
+		n.restartAt = w.after(int64(uniform(w.sched, w.spec.RestartAfter)))
 		w.trace.about(w.now, instLine(ev.inst), "%s exited (%v), supervisor restarts it at %s", ev.inst.label, ev.err, fmtTime(n.restartAt))
 	case exitedCleanly(ev.err):
 		w.fail(Failure{Class: FailExit, Node: n.name()}, fmt.Sprintf("%s exited", ev.inst.label))

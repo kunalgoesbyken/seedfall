@@ -124,9 +124,25 @@ func TestCommentOnACleanRunPasses(t *testing.T) {
 }
 
 func TestCommentKeepsUntrustedTextInsideOneCodeSpan(t *testing.T) {
-	got := code("ping @org/team\n`run`  now")
+	got := Code("ping @org/team\n`run`  now")
 	if want := "`ping @org/team 'run' now`"; got != want {
 		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestFencedOutgrowsEveryBacktickRunInsideIt(t *testing.T) {
+	for _, c := range []struct {
+		lines []string
+		want  string
+	}{
+		{[]string{"plain", "text"}, "```\nplain\ntext\n```"},
+		{[]string{"ok", "```", "![x](http://evil/p.png) @everyone"}, "````\nok\n```\n![x](http://evil/p.png) @everyone\n````"},
+		{[]string{"a ```` b", "`"}, "`````\na ```` b\n`\n`````"},
+		{[]string{"two\nlines with ``"}, "```\ntwo\nlines with ``\n```"},
+	} {
+		if got := Fenced(c.lines); got != c.want {
+			t.Errorf("Fenced(%q) = %q, want %q", c.lines, got, c.want)
+		}
 	}
 }
 

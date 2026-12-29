@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,8 +16,16 @@ import (
 const blockStop = 2
 
 func cmdHook(args []string) error {
-	if err := newFlags("hook").Parse(args); err != nil {
-		return err
+	fs := newFlags("hook")
+	fs.Init("hook", flag.ContinueOnError)
+	flagErr := fs.Parse(args)
+	if errors.Is(flagErr, flag.ErrHelp) {
+		return flagErr
+	}
+	if flagErr == nil {
+		if err := rejectOperands(fs); err != nil {
+			return err
+		}
 	}
 	seeds := os.Getenv("SEEDFALL_HOOK_SEEDS")
 	if seeds == "" {
@@ -32,24 +41,27 @@ func cmdHook(args []string) error {
 	if in.StopHookActive {
 		return nil
 	}
+	if flagErr != nil {
+		return blocked(flagErr)
+	}
 	ref := engine.ConfigRef{Path: hookConfig(in.Cwd, os.Getenv("SEEDFALL_HOOK_CONFIG")), Profile: os.Getenv("SEEDFALL_HOOK_PROFILE")}
 	if _, err := os.Stat(ref.Path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
-		return err
+		return blocked(err)
 	}
 	config := ref.String()
 	lo, hi, err := engine.ParseSeeds(seeds)
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	r, cfg, err := load(ref)
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	regs, err := replayRegressions(r, cfg, true, "", runtime.NumCPU())
 	if err != nil {
-		return err
+		return blocked(err)
 	}
 	if bad := engine.FirstFailed(regs); bad != nil {
 		fmt.Fprintf(os.Stderr, "seedfall: pinned regression %s fails again under %s: %s\nreplay: seedfall replay -c %s -seed %d -faults %s\n", bad.String(), config, bad.Result.Reason, config, bad.File.Seed, bad.Path)
@@ -66,6 +78,11 @@ func cmdHook(args []string) error {
 		os.Exit(blockStop)
 	}
 	return nil
+}
+
+func blocked(err error) error {
+	fmt.Fprintf(os.Stderr, "seedfall: the stop hook could not run its sweep, so the stop is blocked: %v\n", err)
+	return exitStatus(blockStop)
 }
 
 func hookConfig(cwd, configured string) string {

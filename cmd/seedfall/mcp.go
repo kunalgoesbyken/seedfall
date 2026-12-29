@@ -201,7 +201,7 @@ type inspectView struct {
 }
 
 func cmdMCP(args []string) error {
-	if err := newFlags("mcp").Parse(args); err != nil {
+	if err := parseFlags(newFlags("mcp"), args); err != nil {
 		return err
 	}
 	server, err := newMCPServer()

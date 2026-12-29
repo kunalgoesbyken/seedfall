@@ -109,7 +109,7 @@ func cmdEnv(args []string) error {
 		fmt.Fprintf(fs.Output(), "usage: seedfall env [-j N]\n\n%s\n\nflags:\n", envHelp)
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := checkJobs(*jobs); err != nil {
@@ -311,7 +311,7 @@ func readOps(path string, planned []engine.Op) ([]engine.Op, error) {
 		return nil, err
 	}
 	var ops []engine.Op
-	if err := json.Unmarshal(b, &ops); err != nil {
+	if err := engine.DecodeStrict(b, &ops); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return ops, nil

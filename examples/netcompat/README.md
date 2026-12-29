@@ -2,7 +2,7 @@
 
 A conformance check of the socket features real servers depend on, run through `net_overlay` with plain `net` calls and through `sim` with `-profile sim`. The client asks the server over TCP for a port the server just bound with port 0, then:
 
-- writes a request and calls `CloseWrite`, reads the answer, and checks the server read to EOF and saw the dialer's real address
+- writes an empty slice, then a request, and calls `CloseWrite`, reads the answer, and checks the empty write did not look like EOF to the server, which read to EOF only after `CloseWrite` and saw the dialer's real address
 - calls `CloseRead` on the control connection and checks a read returns EOF
 - checks that writing after `CloseWrite` fails with `EPIPE`
 - checks that a connected UDP socket to an unbound port is refused, through `net_overlay`

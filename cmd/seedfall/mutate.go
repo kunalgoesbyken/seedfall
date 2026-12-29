@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/kunalgoesbyken/seedfall/engine"
+	"github.com/kunalgoesbyken/seedfall/report"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -55,7 +56,7 @@ func cmdMutate(args []string) error {
 	fs.BoolVar(&a.App, "app", false, "mutate the node packages' source instead of the simulated disk, network and clock")
 	fs.IntVar(&a.Mutants, "mutants", defaultAppMutants, "with -app, how many source mutants to pick from the first seed")
 	fs.StringVar(&a.Markdown, "md", "", "write a Markdown table of the mutants to this file, for a pull request or job summary")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := checkMutants(a.Mutants, flagSet(fs, "mutants"), a.App); err != nil {
@@ -72,7 +73,7 @@ func cmdMutate(args []string) error {
 	}
 	fmt.Printf("baseline: seeds %s pass\n\n", a.Seeds)
 	for _, m := range out.Mutants {
-		fmt.Printf("  %-21s %s\n  %-21s %s\n\n", cmp.Or(m.Location, m.Mutant), verdict(m), "", m.Description)
+		fmt.Printf("  %-21s %s\n  %-21s %s\n\n", cmp.Or(m.Location, m.Mutant), verdict(m, report.Plain), "", m.Description)
 	}
 	if out.Survived > 0 {
 		fmt.Printf("%d mutants survived: your workload does not notice those guarantees disappearing\n", out.Survived)
@@ -91,14 +92,14 @@ func toolMutate(_ context.Context, _ *mcp.CallToolRequest, a mutateArgs) (*mcp.C
 	return nil, out, err
 }
 
-func verdict(m mutantView) string {
+func verdict(m mutantView, quote func(string) string) string {
 	switch engine.MutantOutcome(m.Outcome) {
 	case engine.MutantKilled:
-		return fmt.Sprintf("killed     seed %d: %s", *m.KilledBy, m.Reason)
+		return fmt.Sprintf("killed     seed %d: %s", *m.KilledBy, quote(m.Reason))
 	case engine.MutantUnexercised:
 		return "not exercised (the operation never ran, or has no effect in this configuration)"
 	case engine.MutantUnbuilt:
-		return "did not build: " + strings.SplitN(m.BuildError, "\n", 2)[0]
+		return "did not build: " + quote(strings.SplitN(m.BuildError, "\n", 2)[0])
 	case engine.MutantSurvived:
 		if m.Location != "" {
 			return fmt.Sprintf("SURVIVED   %d seeds passed (or the mutated code never ran)", m.SeedsPassed)
@@ -113,9 +114,13 @@ func (v mutateView) markdown(a mutateArgs) string {
 		state = "FAIL"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "### seedfall mutate: %s\n\nConfig `%s`, seeds `%s`, %d mutants survived\n\n| Mutant | Result |\n|---|---|\n", state, a.ref(), a.Seeds, v.Survived)
+	fmt.Fprintf(&b, "### seedfall mutate: %s\n\nConfig %s, seeds %s, %d mutants survived\n\n| Mutant | Result |\n|---|---|\n", state, report.Code(a.ref().String()), report.Code(a.Seeds), v.Survived)
 	for _, m := range v.Mutants {
-		fmt.Fprintf(&b, "| %s | %s |\n", cmp.Or(m.Location, m.Mutant), strings.ReplaceAll(strings.Join(strings.Fields(verdict(m)), " "), "|", `\|`))
+		name := m.Mutant
+		if m.Location != "" {
+			name = report.Code(m.Location)
+		}
+		fmt.Fprintf(&b, "| %s | %s |\n", report.Cell(name), report.Cell(strings.Join(strings.Fields(verdict(m, report.Code)), " ")))
 	}
 	return b.String()
 }
@@ -140,8 +145,12 @@ func runMutate(a mutateArgs) (mutateView, error) {
 		return mutateView{}, err
 	}
 	opts := engine.SweepOptions{Jobs: a.jobs}
-	if base := engine.Sweep(r, lo, hi, opts); base.First != nil {
-		return mutateView{}, fmt.Errorf("the unmutated system already fails on seed %d (%s); fix that first", base.First.Seed, base.First.Reason)
+	base := engine.Sweep(r, lo, hi, opts)
+	if base.First != nil {
+		return mutateView{}, fmt.Errorf("the unmutated system already fails on seed %d (%s); fix that first", base.First.Seed, report.Plain(base.First.Reason))
+	}
+	if unmet := base.Coverage.Unmet(); len(unmet) > 0 {
+		return mutateView{}, fmt.Errorf("the unmutated system leaves %d properties never reached or never true in seeds %s (%s); run seedfall run -c %s -seeds %s for the table, and fix that first", len(unmet), a.Seeds, report.Plain(strings.Join(unmet, ", ")), a.ref(), a.Seeds)
 	}
 	var out mutateView
 	if a.App {

@@ -47,6 +47,7 @@
 <li>every probability (<code>crash_on_io</code>, <code>fsync_eio</code>, <code>write_eio</code>, <code>write_enospc</code>, <code>read_eio</code>, <code>read_corrupt</code>, <code>lost_write</code>, <code>misdirected_write</code>, <code>mmap_early_writeback</code>, <code>udp_loss</code> and <code>udp_dup</code>) is between 0 and 1, and every <code>_per_sec</code> rate is 0 or more</li>
 <li>every range (<code>latency</code>, <code>links[].latency</code>, <code>restart_after</code>, <code>partition_for</code>, <code>clog_for</code>, <code>clog_delay</code>, <code>slow_for</code>, <code>pause_for</code> and <code>disk_latency</code>) is <code>[min, max]</code> with <code>0 &lt;= min &lt;= max</code></li>
 <li><code>duration</code> and <code>watchdog</code> are positive, and <code>clock_jump_max</code> is 0 or more</li>
+<li><code>clog_jam_blocks_dial</code> needs <code>jam</code> among <code>clog_modes</code> when <code>clog_per_sec</code> is above 0</li>
 <li>a node sets <code>pkg</code> or <code>wasm</code>, not both</li>
 </ul>
 <h3 id="extends">extends</h3>

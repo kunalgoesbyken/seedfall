@@ -6,12 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
+
+const windowsHost = filepath.Separator == '\\'
 
 type ConfigRef struct {
 	Path    string
@@ -20,7 +24,7 @@ type ConfigRef struct {
 }
 
 func (r ConfigRef) String() string {
-	parts := []string{shellQuote(r.Path)}
+	parts := []string{shellQuotePath(r.Path)}
 	if r.Profile != "" {
 		parts = append(parts, "-profile", shellQuote(r.Profile))
 	}
@@ -38,10 +42,37 @@ func setsDigest(sets []string) string {
 }
 
 func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
+	switch {
+	case s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0:
 		return s
+	case doubleQuotable(s):
+		return doubleQuote(s)
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func shellQuotePath(path string) string {
+	quoted := shellQuote(path)
+	if windowsHost && path != "" && strings.HasPrefix(quoted, "'") && !strings.Contains(path, `\`) && onlyDoubleQuoteSafe(path) {
+		return doubleQuote(path)
+	}
+	return quoted
+}
+
+func doubleQuote(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+}
+
+func doubleQuotable(s string) bool {
+	return strings.Contains(s, `\`) && !strings.Contains(s, `\\`) && !strings.HasSuffix(s, `\`) && onlyDoubleQuoteSafe(s)
+}
+
+func onlyDoubleQuoteSafe(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return !doubleQuoteSafe(r) }) < 0
+}
+
+func doubleQuoteSafe(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(`\ -_./:=,+@~#()&'`, r)
 }
 
 func shellSafe(r rune) bool {
@@ -73,7 +104,7 @@ func resolveLayers(ref ConfigRef) (map[string]any, error) {
 
 func fits(doc map[string]any) bool {
 	b, err := json.Marshal(doc)
-	return err == nil && decodeConfig(b, &Config{}) == nil
+	return err == nil && DecodeStrict(b, &Config{}) == nil
 }
 
 func normalizeFaults(doc map[string]any) {
@@ -132,7 +163,7 @@ func decodeJSON(b []byte, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return err
 	}
-	if dec.More() {
+	if _, err := dec.Token(); err != io.EOF {
 		return fmt.Errorf("unexpected data after the JSON value")
 	}
 	return nil

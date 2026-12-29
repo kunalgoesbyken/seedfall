@@ -106,6 +106,39 @@ func TestGuestArtifactsReplayExactly(t *testing.T) {
 	}
 }
 
+func TestReadScheduleFileRejectsWhatItWouldIgnore(t *testing.T) {
+	crash := `{"at":"1s","kind":"crash","node":"server","until":"2s"}`
+	tests := []struct {
+		name, body string
+		faults     int
+		ok         bool
+	}{
+		{"object", `{"seed":1,"faults":[` + crash + `],"duration":"5s"}`, 1, true},
+		{"object with a trailing newline", `{"seed":1,"faults":[` + crash + "]}\n", 1, true},
+		{"bare array", `[` + crash + `]`, 1, true},
+		{"empty array", `[]`, 0, true},
+		{"object without faults", `{"seed":1}`, 0, true},
+		{"misspelled faults", `{"seed":1,"faluts":[` + crash + `]}`, 0, false},
+		{"misspelled duration", `{"seed":1,"faults":[],"duraton":"5s"}`, 0, false},
+		{"misspelled fault field", `{"seed":1,"faults":[{"at":"1s","kind":"crash","nod":"server"}]}`, 0, false},
+		{"misspelled field in a bare array", `[{"at":"1s","kind":"crash","nod":"server"}]`, 0, false},
+		{"data after the object", `{"seed":1,"faults":[]} {"seed":2}`, 0, false},
+		{"data after the array", `[] []`, 0, false},
+		{"garbage after the object", `{"seed":1} x`, 0, false},
+		{"extra closing brace", `{"seed":1}}`, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "faults.json")
+			os.WriteFile(path, []byte(tt.body), 0o644)
+			file, err := ReadScheduleFile(path)
+			if (err == nil) != tt.ok || len(file.Faults) != tt.faults {
+				t.Fatalf("got %d faults and error %v, want %d faults and ok %v", len(file.Faults), err, tt.faults, tt.ok)
+			}
+		})
+	}
+}
+
 func TestArtifactDirsDoNotCollideAcrossConfigs(t *testing.T) {
 	dir := t.TempDir()
 	a := &Config{Dir: dir, Path: filepath.Join(dir, "seedfall.always.json")}
@@ -118,11 +151,27 @@ func TestArtifactDirsDoNotCollideAcrossConfigs(t *testing.T) {
 	}
 }
 
-func TestReplayCommandQuotesTheFaultsPath(t *testing.T) {
-	if got, want := ReplayCommand("seedfall.json", 3, filepath.Join("out", "faults.json")), "seedfall replay -c seedfall.json -seed 3 -faults out/faults.json"; got != want {
-		t.Errorf("ReplayCommand = %s, want %s", got, want)
+func TestReplayCommandQuotesPaths(t *testing.T) {
+	tests := []struct{ in, posix, windows string }{
+		{filepath.Join("out", "faults.json"), "out/faults.json", "out/faults.json"},
+		{filepath.Join("my dir", "it's", "faults.json"), `'my dir/it'\''s/faults.json'`, `"my dir/it's/faults.json"`},
+		{filepath.FromSlash("C:/Program Files/app/faults.json"), `'C:/Program Files/app/faults.json'`, `"C:/Program Files/app/faults.json"`},
+		{"my dir/faults.json", `'my dir/faults.json'`, `"my dir/faults.json"`},
+		{"a$b c/faults.json", `'a$b c/faults.json'`, `'a$b c/faults.json'`},
+		{`C:/a"b c/faults.json`, `'C:/a"b c/faults.json'`, `'C:/a"b c/faults.json'`},
+		{"C:/a\u201db c/faults.json", "'C:/a\u201db c/faults.json'", "'C:/a\u201db c/faults.json'"},
+		{"", "''", "''"},
 	}
-	if got, want := ReplayCommand("seedfall.json", 3, filepath.Join("my dir", "it's", "faults.json")), `seedfall replay -c seedfall.json -seed 3 -faults 'my dir/it'\''s/faults.json'`; got != want {
-		t.Errorf("ReplayCommand = %s, want %s", got, want)
+	for _, tt := range tests {
+		want := tt.posix
+		if windowsHost {
+			want = tt.windows
+		}
+		if got := ReplayCommand("seedfall.json", 3, tt.in); got != "seedfall replay -c seedfall.json -seed 3 -faults "+want {
+			t.Errorf("ReplayCommand(%q) = %s, want %s", tt.in, got, want)
+		}
+		if got := (ConfigRef{Path: filepath.ToSlash(tt.in)}).String(); got != want {
+			t.Errorf("ConfigRef{Path: %q}.String() = %s, want %s", tt.in, got, want)
+		}
 	}
 }

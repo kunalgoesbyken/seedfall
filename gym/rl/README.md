@@ -74,7 +74,7 @@ A plan scores 0 without a replay if it doesn't parse or breaks the schema: a kin
 
 ## Reward cost and caching
 
-An episode is 5 to 9s of virtual time plus the grace period. `rlenv/reward.py` keeps a few long-lived `seedfall env -j 2` processes. Within a reward call, identical (scenario, plan, seeds) triples run once. A plan that never sets the version argument of some stale node can't pass, so it scores 0 without a replay. The model evaluations use this shortcut, the scripted baselines don't, so idle and restart-without-`set_args` are really replayed. `tests/test_reward.py` checks the shortcut against a replay. Run 3 replayed 8576 episodes in training with no environment failures.
+An episode is 5 to 9s of virtual time plus the grace period. `rlenv/reward.py` keeps a few long-lived `seedfall env -j 2` processes. Within a reward call, identical (scenario, plan, seeds) triples run once. A plan that never sets the version argument of some stale node can't pass, so it scores 0 without a replay. The model evaluations use this shortcut, the scripted baselines don't, so idle and restart-without-`set_args` are really replayed. `tests/test_reward.py` checks the shortcut against a replay. Run 3 replayed 8576 episodes in all, 6520 of them in the 120 training calls and the rest in validation, test and the scripted baselines, with no environment failures.
 
 ## Files
 

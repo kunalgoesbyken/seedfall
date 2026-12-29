@@ -15,7 +15,7 @@ import (
 //go:wasmimport seedfall net_listen
 func seedfallListen(p unsafe.Pointer, n uint32) int32
 
-//go:wasmimport seedfall net_dial
+//go:wasmimport seedfall net_dial_wait
 func seedfallDial(p unsafe.Pointer, n uint32) int32
 
 //go:wasmimport seedfall net_accept
@@ -44,6 +44,7 @@ const (
 	seedfallRefused   = -4
 	seedfallInUse     = -5
 	seedfallNoDest    = -7
+	seedfallPending   = 1 << 30
 	seedfallAddrMax   = 256
 	seedfallConnFiles = "/.seedfall/conn/"
 )
@@ -70,7 +71,7 @@ func socket(ctx context.Context, net string, family, sotype, proto int, ipv6only
 	if raddr == nil {
 		return seedfallListenFD(net, family, laddr)
 	}
-	return seedfallDialFD(net, family, raddr)
+	return seedfallDialFD(ctx, net, family, raddr)
 }
 
 func seedfallLookupSelf() IP {
@@ -179,15 +180,41 @@ func seedfallListenFD(net string, family int, laddr sockaddr) (*netFD, error) {
 	return fd, nil
 }
 
-func seedfallDialFD(net string, family int, raddr sockaddr) (*netFD, error) {
+func seedfallAwaitDial(ctx context.Context, fd *netFD) (ret error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		fd.pfd.SetWriteDeadline(deadline)
+		defer fd.pfd.SetWriteDeadline(noDeadline)
+	}
+	stop := context.AfterFunc(ctx, func() { fd.pfd.SetWriteDeadline(aLongTimeAgo) })
+	defer func() {
+		if !stop() && ret == nil {
+			ret = mapErr(ctx.Err())
+		}
+	}()
+	if err := fd.pfd.WaitWrite(); err != nil {
+		if ctx.Err() != nil {
+			return mapErr(ctx.Err())
+		}
+		return err
+	}
+	return nil
+}
+
+func seedfallDialFD(ctx context.Context, net string, family int, raddr sockaddr) (*netFD, error) {
 	remote := seedfallTCPAddr(raddr)
 	id := seedfallCall(seedfallDial, seedfallHostPort(remote.IP, remote.Port))
 	if id < 0 {
 		return nil, seedfallErr("connect", id)
 	}
-	fd, err := seedfallOpen(net, family, syscall.SOCK_STREAM, id)
+	fd, err := seedfallOpen(net, family, syscall.SOCK_STREAM, id&^seedfallPending)
 	if err != nil {
 		return nil, err
+	}
+	if id&seedfallPending != 0 {
+		if err := seedfallAwaitDial(ctx, fd); err != nil {
+			fd.Close()
+			return nil, err
+		}
 	}
 	fd.isConnected = true
 	_, port := seedfallEndpoint(fd, 0)

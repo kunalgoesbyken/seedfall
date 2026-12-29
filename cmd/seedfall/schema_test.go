@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -74,6 +75,20 @@ func TestFindCommandTakesSubcommands(t *testing.T) {
 	for _, args := range [][]string{{"trace"}, {"report", "post"}, {}} {
 		if _, _, ok := findCommand(args); ok {
 			t.Errorf("%v found a command", args)
+		}
+	}
+}
+
+func TestEveryCommandWithoutOperandsRejectsAStrayArgument(t *testing.T) {
+	operands := []string{"help", "trace diff"}
+	for _, c := range commands {
+		if slices.Contains(operands, c.name) {
+			continue
+		}
+		for _, args := range [][]string{{"stray"}, {"stray", "-seeds", "1-2"}, {"--", "-seeds"}} {
+			if err := c.run(args); err == nil || !strings.Contains(err.Error(), "unexpected argument") {
+				t.Errorf("%s %v: %v", c.name, args, err)
+			}
 		}
 	}
 }

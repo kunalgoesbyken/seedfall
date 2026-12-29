@@ -43,7 +43,7 @@ type doctorView struct {
 func cmdDoctor(args []string) error {
 	fs := newFlags("doctor")
 	jsonOut := fs.Bool("json", false, "print the checks as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	view := diagnose()

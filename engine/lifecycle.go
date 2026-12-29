@@ -14,8 +14,15 @@ func (w *world) setupComplete(inst *instance) {
 	w.trace.about(w.now, instLine(inst), "%s: setup complete, faults enabled", inst.label)
 }
 
+func (w *world) after(d int64) int64 {
+	if d > never-w.now {
+		return never
+	}
+	return w.now + d
+}
+
 func (w *world) quietFor(inst *instance, d time.Duration) {
-	w.quietUntil = max(w.quietUntil, w.now+int64(d))
+	w.quietUntil = max(w.quietUntil, w.after(int64(d)))
 	w.healNetwork()
 	w.trace.about(w.now, instLine(inst), "%s: quiet period until %s, partitions, clogs and slow nodes healed", inst.label, fmtTime(w.quietUntil))
 }
@@ -62,7 +69,7 @@ func (w *world) recover(reason string) {
 	}
 	msg := fmt.Sprintf("recovery: %s; faults stop, partitions, clogs, slowdowns and pauses end, %d crashed nodes restart now", reason, restarted)
 	if within := int64(w.cfg.Liveness.Within); within > 0 {
-		w.deadline = w.now + within
+		w.deadline = w.after(within)
 		msg += fmt.Sprintf(", everything must finish by %s", fmtTime(w.deadline))
 	}
 	w.trace.add(w.now, "%s", msg)

@@ -18,6 +18,10 @@ const (
 	webhookTimeout = 30 * time.Second
 )
 
+var chatEscapes = strings.NewReplacer("@", string(fullwidthAt), "<", "\uff1c")
+
+func chatText(s string) string { return chatEscapes.Replace(Plain(s)) }
+
 func (r Report) Alerts(sent []Event) []Finding {
 	var out []Finding
 	for _, f := range r.Findings {
@@ -42,9 +46,9 @@ func (r Report) Message(findings []Finding, link string) string {
 	var b strings.Builder
 	b.WriteString(head)
 	for i, f := range findings {
-		line := fmt.Sprintf("\n• %s %s: %d seeds (%s)", f.Status, f.Key, f.Count, Percent(f.Rate))
+		line := fmt.Sprintf("\n• %s %s: %d seeds (%s)", f.Status, chatText(f.Key), f.Count, Percent(f.Rate))
 		if f.Example != nil {
-			line += fmt.Sprintf(", e.g. seed %d: %s\n  %s", f.Example.Seed, f.Example.Reason, f.Example.Replay)
+			line += fmt.Sprintf(", e.g. seed %d: %s\n  %s", f.Example.Seed, chatText(f.Example.Reason), f.Example.Replay)
 		}
 		more := fmt.Sprintf("\n… and %d more", len(findings)-i)
 		if b.Len()+len(line)+len(more) > messageLimit {

@@ -69,7 +69,7 @@ func cmdExplore(args []string) error {
 	jsonOut := fs.Bool("json", false, "print one JSON object per round, then a summary")
 	reportPath := fs.String("report", "", "write an HTML triage report (plus .json) to this path")
 	cpuProfile := fs.String("cpuprofile", "", "write a pprof CPU profile of the exploration to this file")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *jsonOut && *reportPath != "" {

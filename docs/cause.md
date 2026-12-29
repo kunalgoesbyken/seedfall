@@ -9,23 +9,23 @@ seedfall cause -c seedfall.always.json -seed 1
 ```
 
 ```
-seed 1 fails at t=2.891820635s: client#1: acknowledged write lost: k96=v96, server now answers "NONE"
+seed 1 fails at t=2.8918212s: client#1: acknowledged write lost: k96=v96, server now answers "NONE"
 
 chance of failing when everything after a moment is re-randomized (20 futures each):
 
          0s     5%  ██
   292.108ms     5%  ██                              <- after 292.108ms  partition [client] from the rest until 627.143ms
   722.955ms     0%
-  757.268ms     0%
-  757.268ms    75%  ███████████████████████         <- after 757.268ms  crash server during disk op #56, restart at 1.121388s
+  757.269ms    75%  ███████████████████████
+  757.269ms    75%  ███████████████████████         <- after 757.269ms  crash server during disk op #56, restart at 1.121389s
   1.084433s    75%  ███████████████████████
     1.7052s    65%  ████████████████████
     1.7052s   100%  ██████████████████████████████  <- after 1.7052s  crash server, restart at 1.942589s
   2.711082s   100%  ██████████████████████████████
 
-biggest jump: 0% -> 75% at 757.268ms  <- after 757.268ms  crash server during disk op #56, restart at 1.121388s
+biggest jump: 0% -> 75% at 757.269ms
 
-440 runs in 24.296s
+440 runs in 24.078s
 ```
 
 (Abridged: the full output has one row per moment.)
@@ -38,7 +38,7 @@ For each moment *T*, seedfall replays the seed exactly up to *T*. At the first s
 
 This needs no snapshots. Because replay is exact, "the state at *T*" is reproduced by running the seed to *T*. That is the same property Antithesis's multiverse debugging relies on, with deterministic replay standing in for VM snapshots.
 
-Moments are chosen evenly across the run (`-points`, default 16), plus just before and just after every fault. Each moment gets `-branches` futures (default 20), so the default costs a few hundred runs, all in parallel.
+Moments are chosen evenly across the run (`-points`, default 16), plus just before and just after every fault. A crash during a disk operation happens in the middle of a scheduler step, and a branch starts only between steps, so both of its moments can land after the crash, as they do above. Each moment gets `-branches` futures (default 20), so the default costs a few hundred runs, all in parallel.
 
 Branches are also the basis of [feedback-guided exploration](explore.md), which keeps branching from runs that reached something new.
 

@@ -50,7 +50,7 @@ seedfall run -c seedfall.always.json -seeds 1-100
 ```
 
 ```
-FAIL seed 1 at t=2.891820635s (737 scheduler steps, 445ms real)
+FAIL seed 1 at t=2.8918212s (737 scheduler steps, 445ms real)
   client#1: acknowledged write lost: k96=v96, server now answers "NONE"
 ```
 

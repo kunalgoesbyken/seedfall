@@ -87,6 +87,9 @@ func main() {
 		os.Exit(2)
 	}
 	if err := cmd.run(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
 		var status exitStatus
 		if errors.As(err, &status) {
 			os.Exit(int(status))
@@ -108,6 +111,20 @@ func newFlags(name string) *flag.FlagSet {
 	fs.SetOutput(io.Discard)
 	collectFlags(fs)
 	return fs
+}
+
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return rejectOperands(fs)
+}
+
+func rejectOperands(fs *flag.FlagSet) error {
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q: seedfall %s takes flags only, and a flag after it would be ignored", fs.Arg(0), fs.Name())
+	}
+	return nil
 }
 
 func load(ref engine.ConfigRef) (*engine.Runner, *engine.Config, error) {
@@ -144,7 +161,7 @@ func cmdRun(args []string) error {
 	batch := fs.Int("batch", defaultSweepBatch, "seeds per batch for -until-novelty")
 	timeout := fs.Duration("timeout", 0, "stop starting seeds after this wall-clock time, for example 10m; seeds in flight finish, and pinned regressions count toward it; 0 sweeps the whole range")
 	cpuProfile := fs.String("cpuprofile", "", "write a pprof CPU profile of the sweep to this file")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	conf := ca.ref().String()
@@ -374,7 +391,7 @@ func cmdReplay(args []string) error {
 	opsFile := fs.String("ops", "", "operator action log, a JSON array from seedfall env, replayed against the seed")
 	htmlOut := fs.String("html", "", "write the run's timeline to this file: an HTML space-time diagram with a log explorer, or a Mermaid sequence diagram for a .mmd path")
 	netTrace := fs.Bool("net-trace", false, "also trace every connection, message sent and message read")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	conf := ca.ref().String()

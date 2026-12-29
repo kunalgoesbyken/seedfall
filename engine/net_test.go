@@ -119,8 +119,8 @@ func TestCloseDeliversEOFAfterData(t *testing.T) {
 	if got := f.w.net.read(f.server, f.peer, buf); got != codeEOF {
 		t.Fatalf("read after data = %d, want codeEOF", got)
 	}
-	if got := f.w.net.write(f.server, f.peer, []byte("x")); got != codeReset {
-		t.Fatalf("write to a closed peer = %d, want codeReset", got)
+	if got := f.w.net.write(f.server, f.peer, []byte("x")); got != codePipe {
+		t.Fatalf("write to a peer that closed = %d, want codePipe", got)
 	}
 }
 
@@ -133,5 +133,118 @@ func TestDropResetsEveryConnectionOfACrashedInstance(t *testing.T) {
 	}
 	if got := f.w.net.dial(f.client, "server:7000"); got != codeRefused {
 		t.Fatalf("dial a crashed listener = %d, want codeRefused", got)
+	}
+}
+
+func TestEmptyWriteSendsNothingAndIsNotEOF(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	buf := make([]byte, 8)
+	for _, data := range [][]byte{nil, {}} {
+		if got := f.w.net.write(f.client, f.conn, data); got != 0 {
+			t.Fatalf("empty write = %d, want 0", got)
+		}
+	}
+	f.w.net.write(f.client, f.conn, []byte("hi"))
+	f.w.net.write(f.client, f.conn, nil)
+	f.w.now += int64(ms(5))
+	if got := f.w.net.read(f.server, f.peer, buf); string(buf[:max(got, 0)]) != "hi" {
+		t.Fatalf("read = %d, want the data written around the empty writes", got)
+	}
+	if got := f.w.net.read(f.server, f.peer, buf); got != codeAgain {
+		t.Fatalf("read after the data = %d, want codeAgain and not a false EOF", got)
+	}
+	f.w.net.close(f.client, f.conn)
+	f.w.now += int64(ms(5))
+	if got := f.w.net.read(f.server, f.peer, buf); got != codeEOF {
+		t.Fatalf("read after close = %d, want codeEOF", got)
+	}
+}
+
+func TestEmptyWriteStillReportsAClosedConnection(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	f.w.net.shutdown(f.client, f.conn, shutWrite)
+	if got := f.w.net.write(f.client, f.conn, nil); got != codePipe {
+		t.Fatalf("empty write after CloseWrite = %d, want codePipe", got)
+	}
+	f.w.net.close(f.server, f.peer)
+	if got := f.w.net.write(f.client, f.conn, nil); got == 0 {
+		t.Fatal("empty write after the peer closed succeeded")
+	}
+	f.w.net.close(f.client, f.conn)
+	if got := f.w.net.write(f.client, f.conn, nil); got != codeBadFD {
+		t.Fatalf("empty write on a closed handle = %d, want codeBadFD", got)
+	}
+}
+
+func TestAResetIsReportedOnceThenWritesGetEPIPE(t *testing.T) {
+	buf := make([]byte, 4)
+	cases := []struct {
+		name string
+		do   func(f *netFixture)
+		want []int32
+	}{
+		{"a write reports it, then EPIPE", func(f *netFixture) {}, []int32{codeReset, codePipe, codePipe}},
+		{"a read reports it, every write after it is EPIPE", func(f *netFixture) { f.w.net.read(f.client, f.conn, buf) }, []int32{codePipe, codePipe}},
+	}
+	for _, c := range cases {
+		f := connected(t, Range{ms(1), ms(1)})
+		f.w.net.drop(f.server)
+		f.w.now += int64(ms(1))
+		c.do(f)
+		for i, want := range c.want {
+			if got := f.w.net.write(f.client, f.conn, buf); got != want {
+				t.Errorf("%s: write %d = %d, want %d", c.name, i, got, want)
+			}
+		}
+		if got := f.w.net.read(f.client, f.conn, buf); got != codeReset {
+			t.Errorf("%s: read after the writes = %d, want codeReset", c.name, got)
+		}
+	}
+}
+
+func TestWriteLearnsOfAPeerCloseOnlyWhenItArrives(t *testing.T) {
+	cases := []struct {
+		name   string
+		peer   func(f *netFixture)
+		before int32
+		after  int32
+	}{
+		{"clean close", func(f *netFixture) { f.w.net.close(f.server, f.peer) }, 1, codePipe},
+		{"crash", func(f *netFixture) { f.w.net.drop(f.server) }, 1, codeReset},
+		{"half close", func(f *netFixture) { f.w.net.shutdown(f.server, f.peer, shutWrite) }, 1, 1},
+	}
+	for _, c := range cases {
+		f := connected(t, Range{ms(3), ms(3)})
+		c.peer(f)
+		if got := f.w.net.write(f.client, f.conn, []byte("x")); got != c.before {
+			t.Errorf("%s: write while the news is in flight = %d, want %d", c.name, got, c.before)
+		}
+		f.w.now += int64(ms(3))
+		if got := f.w.net.write(f.client, f.conn, []byte("x")); got != c.after {
+			t.Errorf("%s: write after the news arrives = %d, want %d", c.name, got, c.after)
+		}
+	}
+}
+
+func TestWriteDoesNotLearnOfACrashAcrossAPartition(t *testing.T) {
+	f := connected(t, Range{ms(1), ms(1)})
+	heal := f.w.now + int64(time.Second)
+	f.w.applyNetFault(Fault{Kind: FaultPartition, Side: []string{"server"}, Until: Duration(heal)})
+	f.w.net.drop(f.server)
+	f.w.now += int64(time.Second) / 2
+	if got := f.w.net.write(f.client, f.conn, []byte("x")); got != 1 {
+		t.Fatalf("write across the partition after the peer crashed = %d, want it accepted", got)
+	}
+	f.w.now = heal + int64(ms(1))
+	if got := f.w.net.write(f.client, f.conn, []byte("x")); got != codeReset {
+		t.Fatalf("write after the held reset arrives = %d, want codeReset", got)
+	}
+}
+
+func TestWriteToALocallyClosedConnectionFailsAtOnce(t *testing.T) {
+	f := connected(t, Range{ms(3), ms(3)})
+	f.w.net.close(f.client, f.conn)
+	if got := f.w.net.write(f.client, f.conn, []byte("x")); got != codeBadFD {
+		t.Fatalf("write on a closed handle = %d, want codeBadFD", got)
 	}
 }

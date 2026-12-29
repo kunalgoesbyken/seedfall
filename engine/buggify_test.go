@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/parser"
 	"go/token"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -134,6 +135,61 @@ func TestBuggifyIsSuppressedByQuietPeriodsAndSetup(t *testing.T) {
 	w.setupDone = true
 	if !w.buggify(inst, site, 1) {
 		t.Fatal("an enabled site with p=1 did not fire once faults were allowed")
+	}
+}
+
+func TestQuietForSaturatesInsteadOfWrapping(t *testing.T) {
+	inst := &instance{node: &node{spec: NodeSpec{Name: "n1"}}, label: "n1#1"}
+	tests := []struct {
+		name  string
+		now   int64
+		prior int64
+		d     time.Duration
+		want  int64
+	}{
+		{"a duration", int64(time.Second), 0, 2 * time.Second, int64(3 * time.Second)},
+		{"zero", int64(time.Second), 0, 0, int64(time.Second)},
+		{"an earlier end does not shorten a quiet period", int64(time.Second), int64(9 * time.Second), time.Second, int64(9 * time.Second)},
+		{"a negative duration", int64(time.Second), 0, -time.Hour, 0},
+		{"the largest duration", int64(time.Second), 0, math.MaxInt64, never},
+		{"the largest duration at time zero", 0, 0, math.MaxInt64, never},
+		{"the largest duration that fits", int64(time.Second), 0, time.Duration(never - int64(time.Second)), never},
+		{"one more than fits", int64(time.Second), 0, time.Duration(never-int64(time.Second)) + 1, never},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := &world{cfg: &Config{}, now: tt.now, quietUntil: tt.prior, trace: &tracer{}}
+			w.net = newNetwork(w)
+			w.quietFor(inst, tt.d)
+			if w.quietUntil != tt.want {
+				t.Fatalf("quietUntil %d, want %d", w.quietUntil, tt.want)
+			}
+			if w.faultsSuppressed() != (tt.now < tt.want) {
+				t.Fatalf("faults suppressed %v at %d with quietUntil %d", w.faultsSuppressed(), tt.now, tt.want)
+			}
+		})
+	}
+}
+
+func TestAfterSaturatesInsteadOfWrapping(t *testing.T) {
+	tests := []struct {
+		name string
+		now  int64
+		d    int64
+		want int64
+	}{
+		{"a duration", int64(time.Second), int64(2 * time.Second), int64(3 * time.Second)},
+		{"zero", int64(time.Second), 0, int64(time.Second)},
+		{"the largest duration", int64(time.Second), math.MaxInt64, never},
+		{"the largest duration that fits", int64(time.Second), never - int64(time.Second), never},
+		{"one more than fits", int64(time.Second), never - int64(time.Second) + 1, never},
+		{"the largest duration at time zero", 0, math.MaxInt64, never},
+	}
+	for _, tt := range tests {
+		w := &world{now: tt.now}
+		if got := w.after(tt.d); got != tt.want {
+			t.Errorf("%s: after(%d) at %d = %d, want %d", tt.name, tt.d, tt.now, got, tt.want)
+		}
 	}
 }
 

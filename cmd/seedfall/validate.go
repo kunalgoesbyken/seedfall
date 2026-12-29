@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -18,6 +19,13 @@ func flagSet(fs *flag.FlagSet, name string) bool {
 	set := false
 	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
 	return set
+}
+
+func envDefault(fs *flag.FlagSet, name, value, env string) string {
+	if flagSet(fs, name) {
+		return value
+	}
+	return os.Getenv(env)
 }
 
 func checkJobs(n int) error {

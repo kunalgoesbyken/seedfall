@@ -27,6 +27,7 @@ The merged config is checked once, before anything is built or run, and a config
 - every probability (`crash_on_io`, `fsync_eio`, `write_eio`, `write_enospc`, `read_eio`, `read_corrupt`, `lost_write`, `misdirected_write`, `mmap_early_writeback`, `udp_loss` and `udp_dup`) is between 0 and 1, and every `_per_sec` rate is 0 or more
 - every range (`latency`, `links[].latency`, `restart_after`, `partition_for`, `clog_for`, `clog_delay`, `slow_for`, `pause_for` and `disk_latency`) is `[min, max]` with `0 <= min <= max`
 - `duration` and `watchdog` are positive, and `clock_jump_max` is 0 or more
+- `clog_jam_blocks_dial` needs `jam` among `clog_modes` when `clog_per_sec` is above 0
 - a node sets `pkg` or `wasm`, not both
 
 ### extends

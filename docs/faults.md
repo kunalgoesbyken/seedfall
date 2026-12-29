@@ -74,6 +74,7 @@ All faults come from the seed. Faults that depend on what the program does, such
 | `clog_for` | `["100ms", "2s"]` | Clog duration, also the length of a swizzle |
 | `clog_modes` | `["stop", "slow", "jam"]` | Modes a clog can take; each clog picks one at random. `stop` refuses new connections and holds traffic, `jam` holds connections and traffic without any error, `slow` adds `clog_delay` to every message. `stop` and `jam` drop UDP datagrams instead of holding them |
 | `clog_delay` | `["10ms", "200ms"]` | Extra latency per message of a `slow` clog, drawn once per clog |
+| `clog_jam_blocks_dial` | `false` | With `net_overlay`, a dial into a `jam` clog waits for the handshake instead of returning a connected socket at once, so `net.DialTimeout`, a dial context and `Dialer.Timeout` can fire. Off by default, so existing configs and seeds keep their runs. See [Network faults](#network-faults) |
 | `swizzle_per_sec` | `0` | Rate of swizzles (FoundationDB's swizzle-clogging): a random subset of nodes is clogged one node at a time, then unclogged in a different random order |
 | `reset_per_sec` | `0` | Rate of connection resets per node. Every open connection of the node is reset at once, as if a middlebox dropped them; the process keeps running and both ends see `ECONNRESET` |
 | `udp_loss` | `0` | Probability that a UDP datagram is dropped. Each loss is recorded as a `udp_drop` fault with the sender and its datagram number. See [UDP datagrams](#udp-datagrams) |
@@ -142,13 +143,17 @@ Every network fault is directional underneath: it decides what happens to traffi
 | clog `jam` | accepted only after the clog lifts | held, delivered after the clog lifts | none, only timeouts |
 | clog `slow` | accepted `clog_delay` later when the slow direction points at the listener | arrives `clog_delay` later, in order | none |
 
+By default a dial into a `jam` clog returns a connected socket at once, and the server accepts the connection only after the clog lifts, so the program's first read or write is what waits. A connect timeout, such as `net.DialTimeout`, a dial context or `Dialer.Timeout`, never fires for a jam, and the code a program runs when its dial times out is not reached. That is the default because waiting changes the timing of every run that dials into a jam, and saved seeds and schedules depend on it.
+
+Set `"clog_jam_blocks_dial": true` in `faults` to make the dial behave like a real connect whose SYN is lost. The dial blocks until the connection would be accepted, which is one latency after the clog lifts, and returns the error `net` returns: a timeout for `DialTimeout`, `Dialer.Timeout`, `Dialer.Deadline` or a context deadline (`Timeout()` is true and the error is `context.DeadlineExceeded`, as for any other `net` dial timeout), and the context's error for a canceled dial. A jam on either direction holds the dial, because the handshake needs both. A dial that gives up leaves nothing at the server: the handshake never finished, so the server never sees the connection, and the timeline shows the connect message as lost. A dial into a healthy link, a `slow` clog, a partition, a `stop` clog or an address with no listener behaves as before, the last three refusing at once. This works for code that dials through `net_overlay`. `sim.Dial` is left as it was and still returns at once, because any change to the `sim` package changes how the recorded raftkv runs play out, and it has no timeout to give a waiting dial anyway; use `net_overlay` to exercise dial timeouts. With `clog_per_sec` above 0 the option needs `jam` in `clog_modes`.
+
 A clog targets one of four shapes, chosen at random: one link in one direction (`n1 -> n2`), or a node's inbound, outbound, or inbound and outbound traffic. A one-way partition, where `n1` can hear `n2` but `n2` cannot hear `n1`, is a `stop` clog on one link or an outbound clog on one node. Faults stack: a slow clog over a partition adds its delay to the held traffic.
 
 Partition topologies follow Jepsen's nemeses. `half` is the original random split and stays the default, so existing seeds keep their schedules. `majority` needs at least 3 nodes and `majorities_ring` at least 4, workload included; the config is rejected otherwise. A ring partition is written as overlapping groups, and two nodes can talk only if some group holds both.
 
 A slowdown by factor F stretches everything the node waits for: its timers and sleeps take F times as long, every message it sends or receives takes F times its latency, and a goroutine that spins is parked F times as long. The node still reads the true time, so it sees its own timeouts fire late, the way an overloaded machine does. CPU work between two waits stays free, as it is for every node in seedfall.
 
-`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once.
+`sim.QuietFor` and the recovery phase of `liveness` heal every partition, clog and slowdown at once. Traffic that a partition or a clog was holding, and connections a `jam` clog had not yet accepted, arrive one latency after the heal, in order, as if the fault had ended at that moment; with `clog_jam_blocks_dial`, a dial waiting for such a connection finishes then. Messages a `slow` clog or a slow node already delayed keep their delay, the same as when the fault ends on its own, and a timer that started during a slowdown still runs its stretched time.
 
 In a fault schedule, the new kinds look like this:
 
@@ -196,6 +201,7 @@ Details that follow from these rules:
 - Models apply per file. Different files are independent, so an append to one file can survive while an earlier append to another is lost. ALICE records `Append -> Any op` failing on ext4 `ordered` for this reason (delayed allocation).
 - Under `ext4_ordered` a crash that keeps an overwrite past the surviving file size keeps nothing of it, because that page was never part of the file on disk.
 - A single directory operation is atomic in every model, as on btrfs. ext2 can also tear one rename so that both names or neither survive; that is not modelled.
+- Without `strict_dirs`, an entry survives a crash once its file has been fsynced. If a file that was never fsynced is renamed over one that was, a crash therefore leaves the old file at that name: the name holds the old file or the new one, never neither. The new data is still lost, so a program that skips the fsync before the rename and checks what it wrote is still caught. The `rename_not_atomic` mutant takes this guarantee away. With `strict_dirs` the old file also comes back unless the parent directory was fsynced after the rename.
 - Plain `torn_writes` without `reorder_writes` does not use `fs_model`: it keeps an in-order prefix of all pending writes.
 
 [`examples/symswap`](../examples/symswap) shows the difference. It publishes each generation by renaming a symlink over `current`, and fsyncs the new generation's file but not its directory entry first. Under `ext4_ordered` it passes, because a journal keeps directory operations in order. Under `dir_reorder` the rename can survive without the create, and `current` points at nothing.
@@ -232,7 +238,8 @@ Crashes, torn writes, `reorder_writes` and `fsync_eio` test what survives a cras
 
 How each one is modelled, and where it stops:
 
-- **Disk usage** is the sum of every file's size on the node. Holes left by `Truncate` or by writing past the end count in full, so sparse files use more space than on ext4 or XFS. Directories and metadata use none. A `Truncate` that grows a file is never refused.
+- **Disk usage** is the sum of every file's size on the node. Holes left by `Truncate` or by writing past the end count in full, so sparse files use more space than on ext4 or XFS. Directories and metadata use none. A `Truncate` that grows a file is never refused for lack of space, only for the size limit below.
+- **File size limit.** A file cannot grow past 1 GiB. A `Truncate`, `fallocate` or write that would reach further fails with `EFBIG`, and a negative size or offset fails with `EINVAL`, as on Linux. The limit exists because files are plain bytes in the memory of the machine running seedfall and sparse files are not modelled, so a size the guest picks would otherwise decide how much memory the run takes. A 32-bit guest cannot map or read such a file whole anyway, and none of the examples comes near it. With `disk_bytes` set, a write past the capacity fails with `ENOSPC` first. wazero has no `EFBIG` either, so seedfall rewrites the result of `fd_filestat_set_size` and `fd_allocate` in the same way as for `ENOSPC`.
 - **`ENOSPC` reaches your code as `ENOSPC`.** wazero's WASI layer has no `ENOSPC` and reports `EIO` for it, so seedfall rewrites the result of `fd_write` and `fd_pwrite` when the simulated disk was full, and `errors.Is(err, syscall.ENOSPC)` works in the guest.
 - **Read and write errors** apply to file reads and writes only. Directory listings, `stat`, `open` and `Truncate` never fail.
 - **Corrupted reads** flip one bit in the buffer of one read, as a bad cable or controller would. A checksum plus a retry handles them; a checksum alone turns them into an error.
@@ -296,6 +303,8 @@ Positions in `-remove` and `-shift` always refer to the schedule as it was befor
 | `node` is set | every kind except `partition` and `clog` |
 | `factor` is at least 1 | `slow` |
 | `op` is at least 1, a `buggify` fault names its `site`, and a `preempt` fault needs `preempt.strategy` `pct` in the config | faults that fire at a disk operation, read, buggify hit, counted call or udp datagram |
+
+A replay applies the faults in order of `at`, whatever order the file lists them in, and faults with the same `at` keep the order of the file. A schedule file must hold only keys seedfall knows: a misspelled key such as `faluts`, in the file or in a fault given to `-add`, or any text after the JSON value, is an error, so a typo cannot turn a pinned schedule into a run with no faults.
 
 Without any edit, `seedfall faults` only lists and checks the schedule, and writes it only when it came from the seed's own faults, so that there is a file to edit. Over MCP, `seedfall_faults_edit` takes the same edits as JSON ([agents.md](agents.md#tools)).
 

@@ -48,10 +48,21 @@ FAIL
 <h2 id="what-it-checks">What it checks</h2>
 <p>In order, stopping at the first stage that fails:</p>
 <ol>
-<li><strong>Replay.</strong> Every failing schedule you name is replayed and must pass now. Each replay runs twice and must produce identical host calls and traces, so a pass cannot be luck.</li>
-<li><strong>Fresh sweep.</strong> New seeds, starting after the highest seed already known, must all pass. By default verify runs as many as needed for 95% confidence that a failure with the historical rate would have shown up: <em>n = ⌈ln(0.05) / ln(1 − p)⌉</em>, the same rule the <a href="reports.html">triage report</a> uses to call a finding resolved. A finding that failed 27.5% of seeds needs 10 clean seeds; when no rate is known, verify assumes a rare failure (1%) and runs 299. <code>-seeds</code> overrides the range.</li>
-<li><strong>Determinism.</strong> The first <code>-check</code> fresh seeds (default 10) run twice and must produce identical host calls and traces, as with <code>run -check</code>.</li>
-<li><strong>Mutants</strong> (with <code>-mutate</code>). The <a href="mutate.html">mutants</a> run over the fresh seeds, and every exercised mutant must still be killed. This catches a &quot;fix&quot; that passes by weakening the checks. With <code>-app-mutants N</code>, N <a href="mutate.html#source-mutants">source mutants</a> of the node packages run too, each as a row naming its line and change, and each one that builds must be killed. If the node packages cannot be read to list the source mutants, a <code>source mutants</code> row fails the proof.</li>
+<li>
+<p><strong>Replay.</strong> Every failing schedule you name is replayed and must pass now. Each replay runs twice and must produce identical host calls and traces, so a pass cannot be luck.</p>
+</li>
+<li>
+<p><strong>Fresh sweep.</strong> New seeds, starting after the highest seed already known, must all pass, and every <a href="properties.html">property</a> must have been reached, and shown true where it needs a witness, by at least one of them, as <code>seedfall run</code> requires. A property the fresh seeds never reached fails this row and names the property, and verify stops there; <code>unmet_properties</code> in the JSON lists them. A short <code>-seeds</code> range may miss a rare property that a longer sweep reaches, so widen the range before you read it as a bug. The smaller determinism sweep is not judged on coverage. By default verify runs as many as needed for 95% confidence that a failure with the historical rate would have shown up: <em>n = ⌈ln(0.05) / ln(1 − p)⌉</em>, the same rule the <a href="reports.html">triage report</a> uses to call a finding resolved. A finding that failed 27.5% of seeds needs 10 clean seeds; when no rate is known, verify assumes a rare failure (1%) and runs 299. <code>-seeds</code> overrides the range.</p>
+<pre><code>  FAIL  fresh sweep, seeds 2-6   5 of 5 seeds pass, but 1 properties were never reached or never true: recovery found a torn tail
+  skip  determinism              an earlier check failed
+</code></pre>
+</li>
+<li>
+<p><strong>Determinism.</strong> The first <code>-check</code> fresh seeds (default 10) run twice and must produce identical host calls and traces, as with <code>run -check</code>.</p>
+</li>
+<li>
+<p><strong>Mutants</strong> (with <code>-mutate</code>). The <a href="mutate.html">mutants</a> run over the fresh seeds, and every exercised mutant must still be killed. This catches a &quot;fix&quot; that passes by weakening the checks. With <code>-app-mutants N</code>, N <a href="mutate.html#source-mutants">source mutants</a> of the node packages run too, each as a row naming its line and change, and each one that builds must be killed. If the node packages cannot be read to list the source mutants, a <code>source mutants</code> row fails the proof.</p>
+</li>
 </ol>
 <p>Any failure is printed with its <a href="reports.html#classification">classification</a>, so a determinism leak is not mistaken for the bug coming back.</p>
 <h2 id="what-to-verify">What to verify</h2>
@@ -143,7 +154,7 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 
 | | Check | Result |
 |---|---|---|
-| pass | replay seed 1 with .seedfall/seed-1.faults.json | passes, twice, with identical host calls and traces |
+| pass | replay `seed 1 with .seedfall/seed-1.faults.json` | passes, twice, with identical host calls and traces |
 | pass | fresh sweep, seeds 2-300 | 299 of 299 pass: 95% confidence that a failure with rate &gt;= 0.997% would have shown up |
 | pass | determinism, seeds 2-11 | every seed ran twice with identical host calls and traces |
 | pass | mutant fsync_noop | killed by seed 2 |
@@ -151,6 +162,7 @@ Config `seedfall.fixed.json`, seedfall `v1.2.3`, reproduce with `seedfall verify
 | pass | mutant osync_ignored | not exercised |
 | pass | mutant fsync_corrupts | killed by seed 2 |
 </code></pre>
+<p>Text that comes from your program, such as a failure's reason or a source mutant's location and change, is put in a code span, so it cannot add rows, links, mentions or headings to the pull request. On the terminal the same text is kept on one line and control characters are dropped, so a multi-line reason does not break the table and an escape sequence cannot recolor it.</p>
 <h2 id="flags">Flags</h2>
 <div class="table"><table>
 <thead>

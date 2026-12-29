@@ -51,7 +51,7 @@ func cmdDebug(args []string) error {
 	faultsFile := fs.String("faults", "", "fault schedule from seedfall shrink")
 	at := fs.Duration("at", 0, "virtual time to stop at: the session opens before the first step after it")
 	netTrace := fs.Bool("net-trace", false, "also trace every connection, message sent and message read")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	r, _, err := load(ca.ref())

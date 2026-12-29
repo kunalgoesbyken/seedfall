@@ -59,7 +59,7 @@ cd seedfall/examples/kvlog
 <p>A sweep runs the test once per seed. Try seeds 1 to 100:</p>
 <pre><code class="language-sh">seedfall run -c seedfall.always.json -seeds 1-100
 </code></pre>
-<pre><code>FAIL seed 1 at t=2.891820635s (737 scheduler steps, 445ms real)
+<pre><code>FAIL seed 1 at t=2.8918212s (737 scheduler steps, 445ms real)
   client#1: acknowledged write lost: k96=v96, server now answers &quot;NONE&quot;
 </code></pre>
 <p>Seed 1 fails. The server said it saved a key, and after the crashes the key was gone, even though the server uses fsync before every acknowledgement. That is a real bug.</p>

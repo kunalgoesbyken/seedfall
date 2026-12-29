@@ -370,7 +370,14 @@ func copyModule(src, dst string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
-		return copyFile(p, target)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if err := copyFile(p, target); err != nil {
+			return err
+		}
+		return os.Chmod(target, info.Mode().Perm()|0o200)
 	})
 }
 

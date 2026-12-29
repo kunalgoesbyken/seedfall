@@ -82,6 +82,21 @@ expect_shrink() {
   printf '%s  %-8s %-24s shrink seed %s: want %s, got %s\n' "$verdict" "$dir" "$config" "$seed" "$want" "$got"
 }
 
+expect_quoted() {
+  local dir="$1" config="$2" seed="$3"
+  shift 3
+  local at page verdict
+  at="$(cd "$root/examples/$dir" && "$bin" replay -c $config -seed "$seed" 2>&1 | sed -n -E 's/^FAIL seed [0-9]+ at (t=[^ ]+) .*/\1/p')"
+  for page in "$@"; do
+    verdict="PASS"
+    if [ -z "$at" ] || ! grep -qF "$at" "$root/$page"; then
+      verdict="FAIL"
+      failures=$((failures + 1))
+    fi
+    printf '%s  %-8s %-24s %s quotes seed %s failing at %s\n' "$verdict" "$dir" "$config" "$page" "$seed" "$at"
+  done
+}
+
 expect_explore() {
   local dir="$1" config="$2" flags="$3" want="$4"
   local out status got="pass"
@@ -201,6 +216,7 @@ expect_replay kvlog seedfall.always.json      1 torntail.faults.json fail
 expect_replay kvlog seedfall.always.json      1 .seedfall/failures/seedfall.always-seed-1/faults.json fail
 expect_pinned kvlog seedfall.fixed.json pass
 expect_shrink kvlog seedfall.always.json      1 "2 faults, 991ms, 63 workload ops"
+expect_quoted kvlog seedfall.always.json      1 docs/getting-started.md docs/cause.md site/index.html
 expect_timeline kvlog seedfall.always.json    1 538
 expect_logs kvlog seedfall.always.json 1 "-node server" 8
 expect_logs kvlog seedfall.always.json 1 "-net-trace -grep refused|reset" 92
@@ -222,8 +238,8 @@ expect raftkv tcp.nofsync.lin.json   1-150  fail
 expect raftkv netfaults.json         1-20   pass
 expect raftkv netfaults.localreads.lin.json 20 fail
 expect_replay raftkv netfaults.localreads.lin.json 20 slowleader.faults.json fail
-expect_timeline raftkv netfaults.localreads.lin.json 20 563
-expect_logs raftkv netfaults.localreads.lin.json 20 "-net-trace -grep refused" 233
+expect_timeline raftkv netfaults.localreads.lin.json 20 564
+expect_logs raftkv netfaults.localreads.lin.json 20 "-net-trace -grep refused" 229
 expect ledger seedfall.json          1-60   pass
 expect ledger "seedfall.json -profile nofsync"  1-20   fail
 expect_mutant ledger seedfall.json 1-20 net_dup_chunk killed
@@ -374,7 +390,7 @@ expect kvlog "seedfall.fixed.json -timeout 1h" 1-20 pass
 expect kvlog "seedfall.fixed.json -rotate 4" 1-10 pass
 expect_action run-clean  passed CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=1-10 ROTATE=true CHECK=true
 expect_action run-finding failed CONFIG=examples/kvlog/seedfall.always.json SEEDS=1-10
-expect_action verify     passed COMMAND=verify CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=2-6 "EXTRA_ARGS=-seed 1 -check 2"
+expect_action verify     passed COMMAND=verify CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=2-40 "EXTRA_ARGS=-seed 1 -check 2"
 expect_action mutate     passed COMMAND=mutate CONFIG=examples/kvlog/seedfall.fixed.json SEEDS=1-5 "EXTRA_ARGS=-only fsync_noop"
 expect_action no-config  error  CONFIG=examples/kvlog/missing.json SEEDS=1
 expect_action bad-input  error  COMMAND=verify ROTATE=true CONFIG=examples/kvlog/seedfall.fixed.json

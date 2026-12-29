@@ -66,7 +66,7 @@ An example is a directory under [`examples/`](examples) with:
 - one `seedfall.json`, plus one config or profile per variant you want to show (for example a fixed version, or `strict_dirs`);
 - a `README.md` that says what the example shows, which configs pass and which fail, and the replay command for each failure.
 
-Then add `expect` lines to `scripts/regress.sh` for every config with the seed range and the expected `pass` or `fail`, and an `expect_replay` or `deterministic` line if the example ships a fault schedule. Add a row to the Examples table in [README.md](README.md). Every failing config needs a passing counterpart, or a negative control, so the example shows that the check is real and not vacuous.
+Then add `expect` lines to `scripts/regress.sh` for every config with the seed range and the expected `pass` or `fail`, and an `expect_replay` or `deterministic` line if the example ships a fault schedule. Every failing config needs a passing counterpart, or a negative control, so the example shows that the check is real and not vacuous.
 
 ## Adding a compat shim
 

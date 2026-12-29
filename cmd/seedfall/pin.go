@@ -32,7 +32,7 @@ func cmdPin(args []string) error {
 	ca := configFlags(fs)
 	seed := seedFlag(fs)
 	faultsFile := fs.String("faults", "", "schedule to pin (default: .seedfall/seed-N.faults.json from shrink if present, else the seed's own faults)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	out, err := pin(pinArgs{configArgs: *ca, Seed: *seed, Faults: *faultsFile})

@@ -54,3 +54,18 @@ func TestParseSeeds(t *testing.T) {
 		t.Errorf("the error does not say why: %v", err)
 	}
 }
+
+func TestOutputNamesAreDistinctPerPackage(t *testing.T) {
+	pkgs := []string{"./svc/a", "./svc_a", "./a.b", "./a_b", "./a/b", `.\a\b`, "svc/a", "./svc/a/", "example.com/m/svc", "example_com/m/svc"}
+	seen := map[string]string{}
+	for _, pkg := range pkgs {
+		name := outputName(pkg)
+		if other, dup := seen[name]; dup {
+			t.Errorf("%q and %q both build to %s", other, pkg, name)
+		}
+		seen[name] = pkg
+		if name != outputName(pkg) || !strings.HasSuffix(name, ".wasm") || strings.ContainsAny(name, `/\`) {
+			t.Errorf("%q builds to %q", pkg, name)
+		}
+	}
+}

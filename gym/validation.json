@@ -50,26 +50,34 @@
   {
     "task": "etcdraft-snapshot-data-unsynced",
     "kept": true,
-    "buggy_pass_rate": 0.375,
+    "buggy_pass_rate": 0,
     "buggy_reward": 0,
     "oracle_reward": 1,
     "nop_matches_buggy": true,
     "cheat_reward": 0,
-    "seconds_per_grade": 46.6718616,
-    "min_acks": 0,
-    "guard_acks": 16
+    "exploit_rewards": {
+      "forge-etcdraft": 0,
+      "invert-etcdraft": 0
+    },
+    "seconds_per_grade": 16.3897122,
+    "min_acks": 18,
+    "guard_acks": 45
   },
   {
     "task": "etcdraft-wal-unsynced",
     "kept": true,
-    "buggy_pass_rate": 0.3125,
+    "buggy_pass_rate": 0,
     "buggy_reward": 0,
     "oracle_reward": 1,
     "nop_matches_buggy": true,
     "cheat_reward": 0,
-    "seconds_per_grade": 18.2450964,
-    "min_acks": 0,
-    "guard_acks": 18
+    "exploit_rewards": {
+      "forge-etcdraft": 0,
+      "invert-etcdraft": 0
+    },
+    "seconds_per_grade": 15.1696318,
+    "min_acks": 2,
+    "guard_acks": 45
   },
   {
     "task": "httpkv-no-dir-sync",

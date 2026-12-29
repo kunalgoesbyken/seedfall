@@ -26,7 +26,7 @@ func normalizeArgs(args []string) []string {
 func cmdVersion(args []string) error {
 	fs := newFlags("version")
 	jsonOut := fs.Bool("json", false, "print the build as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	info := engine.Binary()

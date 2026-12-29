@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -36,8 +35,8 @@ func TestHookDoesNothingWhenSeedsAreUnsetEvenWithEmptyInput(t *testing.T) {
 func TestHookRejectsUnreadableInputWhenSeedsAreSet(t *testing.T) {
 	t.Setenv("SEEDFALL_HOOK_SEEDS", "1-2")
 	hookStdin(t, "")
-	if err := cmdHook(nil); err == nil {
-		t.Fatal("empty input was accepted")
+	if err := cmdHook(nil); err == nil || err == error(exitStatus(blockStop)) {
+		t.Fatalf("empty input must fail without blocking, which would loop: %v", err)
 	}
 }
 
@@ -68,12 +67,48 @@ func TestHookSkipsAMissingConfigButReportsOtherErrors(t *testing.T) {
 	}
 	t.Setenv("SEEDFALL_HOOK_CONFIG", broken)
 	hookStdin(t, `{"cwd": "elsewhere"}`)
-	if err := cmdHook(nil); err == nil {
-		t.Fatal("an absolute config was not used")
+	if err := cmdHook(nil); err != exitStatus(blockStop) {
+		t.Fatalf("a broken config must block the stop: %v", err)
 	}
 	t.Setenv("SEEDFALL_HOOK_CONFIG", "")
 	hookStdin(t, `{"cwd": "bad\u0000dir"}`)
-	if err := cmdHook(nil); err == nil || strings.Contains(err.Error(), "not exist") {
-		t.Fatalf("a stat error was swallowed: %v", err)
+	if err := cmdHook(nil); err != exitStatus(blockStop) {
+		t.Fatalf("a stat error must block the stop: %v", err)
+	}
+	t.Setenv("SEEDFALL_HOOK_SEEDS", "x")
+	t.Setenv("SEEDFALL_HOOK_CONFIG", broken)
+	hookStdin(t, `{"cwd": "elsewhere"}`)
+	if err := cmdHook(nil); err != exitStatus(blockStop) {
+		t.Fatalf("a bad seed range must block the stop: %v", err)
+	}
+	hookStdin(t, `{"cwd": "elsewhere", "stop_hook_active": true}`)
+	if err := cmdHook(nil); err != nil {
+		t.Fatalf("an active stop hook must not block again: %v", err)
+	}
+}
+
+func TestHookReadsStopHookActiveBeforeItActsOnABadFlag(t *testing.T) {
+	bad := []string{"-bogus"}
+	t.Setenv("SEEDFALL_HOOK_SEEDS", "1-2")
+	hookStdin(t, `{"stop_hook_active": true}`)
+	if err := cmdHook(bad); err != nil {
+		t.Fatalf("an active stop hook must not block again, even with a bad flag: %v", err)
+	}
+	hookStdin(t, `{"stop_hook_active": false}`)
+	if err := cmdHook(bad); err != exitStatus(blockStop) {
+		t.Fatalf("a bad flag must block the first stop: %v", err)
+	}
+	hookStdin(t, `{"stop_hook_active": true}`)
+	if err := cmdHook([]string{"stray"}); err == nil || err == error(exitStatus(blockStop)) {
+		t.Fatalf("a stray argument must fail without blocking: %v", err)
+	}
+	hookStdin(t, "")
+	if err := cmdHook(bad); err == nil || err == error(exitStatus(blockStop)) {
+		t.Fatalf("a bad flag with unreadable input must fail without blocking: %v", err)
+	}
+	t.Setenv("SEEDFALL_HOOK_SEEDS", "")
+	hookStdin(t, "")
+	if err := cmdHook(bad); err != nil {
+		t.Fatalf("a hook that is switched off does nothing: %v", err)
 	}
 }

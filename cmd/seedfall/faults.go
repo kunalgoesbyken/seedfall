@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -69,13 +68,13 @@ func cmdFaults(args []string) error {
 	})
 	fs.Func("add", `fault to add as JSON, for example {"at":"1s","kind":"crash","node":"server","until":"1.2s"}; repeatable`, func(s string) error {
 		var f engine.Fault
-		if err := json.Unmarshal([]byte(s), &f); err != nil {
+		if err := engine.DecodeStrict([]byte(s), &f); err != nil {
 			return err
 		}
 		a.Add = append(a.Add, f)
 		return nil
 	})
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	a.Seed = *seed

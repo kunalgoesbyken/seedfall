@@ -1,12 +1,15 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,15 +23,19 @@ func Build(cfg *Config) error {
 	if err != nil {
 		return err
 	}
+	goBin, env, err := guestGo(cfg.Dir, slices.Contains(flags, "-overlay"))
+	if err != nil {
+		return err
+	}
 	built := map[string]string{}
 	build := func(pkg string) (string, error) {
 		if out, ok := built[pkg]; ok {
 			return out, nil
 		}
-		out := filepath.Join(".seedfall", strings.NewReplacer("/", "_", "\\", "_", ".", "_").Replace(pkg)+".wasm")
-		cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", out, pkg)...)
+		out := filepath.Join(".seedfall", outputName(pkg))
+		cmd := exec.Command(goBin, append(append([]string{"build"}, flags...), "-o", out, pkg)...)
 		cmd.Dir = cfg.Dir
-		cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
+		cmd.Env = env
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			return "", fmt.Errorf("build %s: %w", pkg, err)
@@ -49,6 +56,14 @@ func Build(cfg *Config) error {
 		}
 	}
 	return nil
+}
+
+const outputDigestBytes = 6
+
+func outputName(pkg string) string {
+	sum := sha256.Sum256([]byte(pkg))
+	readable := strings.NewReplacer("/", "_", "\\", "_", ".", "_").Replace(pkg)
+	return fmt.Sprintf("%s-%s.wasm", readable, hex.EncodeToString(sum[:outputDigestBytes]))
 }
 
 func RotateSeeds(lo, hi, rotation uint64) (uint64, uint64, error) {

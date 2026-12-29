@@ -2,6 +2,8 @@ package engine
 
 import (
 	"bytes"
+	"io"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -269,5 +271,46 @@ func TestBitrotUnderAPendingWriteLeavesTheLiveCopyAlone(t *testing.T) {
 	fsync(t, f)
 	if got, _ := contents(m, "a"); got != "a" || durable(m, "a") != "a" {
 		t.Fatalf("live %q durable %q after fsyncing a pending write over a rotted byte, want a and a", got, durable(m, "a"))
+	}
+}
+
+func TestGuestSizesAndOffsetsAreRefusedNotPanicked(t *testing.T) {
+	const limit = int64(maxFileSize)
+	tests := []struct {
+		name     string
+		capacity int64
+		call     func(f *memFile) fsapi.Errno
+		want     fsapi.Errno
+		tooBig   bool
+		noSpace  bool
+	}{
+		{"negative truncate", 0, func(f *memFile) fsapi.Errno { return f.Truncate(-1) }, fsapi.EINVAL, false, false},
+		{"truncate over the limit", 0, func(f *memFile) fsapi.Errno { return f.Truncate(limit + 1) }, fsapi.EIO, true, false},
+		{"huge truncate", 0, func(f *memFile) fsapi.Errno { return f.Truncate(1 << 62) }, fsapi.EIO, true, false},
+		{"huge truncate with disk_bytes", 100, func(f *memFile) fsapi.Errno { return f.Truncate(1 << 62) }, fsapi.EIO, true, false},
+		{"negative pwrite offset", 0, func(f *memFile) fsapi.Errno { _, e := f.Pwrite([]byte("x"), -5); return e }, fsapi.EINVAL, false, false},
+		{"pwrite ending past the limit", 0, func(f *memFile) fsapi.Errno { _, e := f.Pwrite([]byte("xy"), limit-1); return e }, fsapi.EIO, true, false},
+		{"pwrite whose end overflows", 0, func(f *memFile) fsapi.Errno { _, e := f.Pwrite([]byte("xy"), math.MaxInt64); return e }, fsapi.EIO, true, false},
+		{"empty pwrite past the limit", 0, func(f *memFile) fsapi.Errno { _, e := f.Pwrite(nil, limit+1); return e }, fsapi.EIO, true, false},
+		{"write after a seek past the limit", 0, func(f *memFile) fsapi.Errno {
+			f.Seek(1<<62, io.SeekStart)
+			_, e := f.Write([]byte("x"))
+			return e
+		}, fsapi.EIO, true, false},
+		{"far pwrite with disk_bytes is a full disk", 100, func(f *memFile) fsapi.Errno { _, e := f.Pwrite([]byte("x"), 1<<62); return e }, fsapi.EIO, false, true},
+		{"negative pread offset", 0, func(f *memFile) fsapi.Errno { _, e := f.Pread(make([]byte, 1), -1); return e }, fsapi.EINVAL, false, false},
+		{"pread past the end", 0, func(f *memFile) fsapi.Errno { _, e := f.Pread(make([]byte, 1), 1<<62); return e }, 0, false, false},
+	}
+	for _, tc := range tests {
+		m := testFS()
+		m.capacity = tc.capacity
+		f := open(t, m, "f", rw)
+		write(t, f, "abc")
+		if got := tc.call(f); got != tc.want || m.tooBig != tc.tooBig || m.noSpace != tc.noSpace {
+			t.Fatalf("%s: errno %v, too big %v, no space %v; want %v, %v, %v", tc.name, got, m.tooBig, m.noSpace, tc.want, tc.tooBig, tc.noSpace)
+		}
+		if got, _ := contents(m, "f"); got != "abc" || len(f.in.pending) != 1 {
+			t.Fatalf("%s: the refused call changed the file to %q with %d pending writes", tc.name, got, len(f.in.pending))
+		}
 	}
 }

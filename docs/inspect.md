@@ -69,7 +69,7 @@ With the [disk faults](faults.md#disk-faults), a `^ corrupted ranges` list under
         t=5.259168049s misdirected write: [4096,5005) kept its old content on disk, and its page landed at offset 0 instead
 ```
 
-With `strict_dirs`, a file that was unlinked or renamed away while its parent directory was not fsynced is listed separately as an entry that a crash brings back. Renaming a temporary file over an existing one without fsyncing the directory shows up as the new name `NOT DURABLE` and the old content coming back.
+With `strict_dirs`, a file that was unlinked or renamed away while its parent directory was not fsynced is listed separately as an entry that a crash brings back. Renaming a temporary file over an existing one without fsyncing the directory shows up as the new name `NOT DURABLE` and the old content coming back. A directory that was removed or renamed away in the same way comes back too: it is listed with the files, under `ghost_dirs` in the MCP output, and `inspect -out` creates it. Without `strict_dirs`, a never-synced file renamed over a synced one also shows the old file coming back.
 
 The durable image is the disk a crash would leave without `torn_writes` or `reorder_writes`. With `torn_writes`, a crash can also keep an in-order prefix of the pending writes and, with `strict_dirs`, of the pending directory operations. With `reorder_writes`, what it can keep depends on `fs_model`, which the node line names: `fs_model` is also a field of the MCP inspect output, and each file reports `symlink` and `links` there. With `inspect -out`, a symlink is written as a symlink; on Windows without the privilege to create one, it is written as a file holding its target. Hard links are written as separate files.
 

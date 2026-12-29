@@ -8,7 +8,7 @@
 - [ ] `gofmt -l .` prints nothing and `go vet -stdmethods=false ./...` passes
 - [ ] Golden files rewritten with `-update` were reviewed, if any changed
 - [ ] The `scripts/regress.sh` checks for every example this touches pass (run them by hand; the full script takes hours)
-- [ ] The docs describe the new behavior, and `bash scripts/site-llms.sh` was rerun if `docs/` changed
+- [ ] The docs describe the new behavior, and `bash scripts/site-docs.sh` and `bash scripts/site-llms.sh` were rerun if `docs/` changed
 
 ## Verify proof
 

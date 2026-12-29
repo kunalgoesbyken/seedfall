@@ -45,6 +45,7 @@ type Sweep struct {
 	Rate       float64  `json:"historical_rate,omitempty"`
 	Detectable float64  `json:"detectable_rate"`
 	Failure    *Failure `json:"failure,omitempty"`
+	Unmet      []string `json:"unmet_properties,omitempty"`
 }
 
 type Mutant struct {
@@ -84,13 +85,13 @@ func Run(r *engine.Runner, p Plan) Proof {
 		return proof
 	}
 	opts := engine.SweepOptions{Jobs: p.Jobs}
-	proof.Sweep = sweep(r, p.Lo, p.Hi, opts)
+	proof.Sweep = sweep(r, p.Lo, p.Hi, opts, true)
 	proof.Sweep.Rate = p.Rate
-	if proof.Sweep.Failure != nil {
+	if proof.Sweep.Failure != nil || len(proof.Sweep.Unmet) > 0 {
 		return proof
 	}
 	checkHi := min(p.Hi, p.Lo+uint64(max(p.CheckSeeds, 1))-1)
-	proof.Determinism = doublechecked(r, func() *Sweep { return sweep(r, p.Lo, checkHi, opts) })
+	proof.Determinism = doublechecked(r, func() *Sweep { return sweep(r, p.Lo, checkHi, opts, false) })
 	if proof.Determinism.Failure == nil && p.Mutate {
 		proof.Mutants = mutants(r, p.Lo, p.Hi, opts)
 	}
@@ -131,12 +132,16 @@ func replay(r *engine.Runner, targets []Target, jobs int) []Replay {
 	})
 }
 
-func sweep(r *engine.Runner, lo, hi uint64, opts engine.SweepOptions) *Sweep {
+func sweep(r *engine.Runner, lo, hi uint64, opts engine.SweepOptions, judgeCoverage bool) *Sweep {
 	sum := engine.Sweep(r, lo, hi, opts)
 	out := &Sweep{Seeds: seedRange(lo, hi), Count: int(hi - lo + 1), Passed: sum.Passed}
 	out.Detectable = report.DetectableRate(out.Count)
 	if sum.First != nil {
 		out.Failure = failure(r, *sum.First, engine.Schedule{})
+		return out
+	}
+	if judgeCoverage {
+		out.Unmet = sum.Coverage.Unmet()
 	}
 	return out
 }

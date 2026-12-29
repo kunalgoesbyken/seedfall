@@ -80,7 +80,7 @@ func parseVerify(args []string) (verifyArgs, error) {
 	fs.IntVar(&a.AppMutants, "app-mutants", 0, "also rebuild the nodes with N source mutants and require each one that builds to be killed")
 	fs.StringVar(&a.Markdown, "md", "", "write a Markdown proof block for the pull request to this file")
 	fs.IntVar(&a.jobs, "j", runtime.NumCPU(), "parallel runs")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return a, err
 	}
 	fs.Visit(func(f *flag.Flag) {

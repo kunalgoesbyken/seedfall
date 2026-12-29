@@ -103,7 +103,7 @@
 <p>When a run breaks one of your checks, <code>seedfall shrink</code> replays it with fewer faults and keeps a cut only if it still fails the same way, which is delta debugging <a class="cite" href="#ref-3">[3]</a>. Here it is on <code>examples/kvlog</code>, a small key-value server that syncs before it says "saved":</p>
 
 <pre><code>$ seedfall run -c seedfall.always.json -seeds 1-100
-FAIL seed 1 at t=2.891820635s (737 scheduler steps, 445ms real)
+FAIL seed 1 at t=2.8918212s (737 scheduler steps, 445ms real)
   client#1: acknowledged write lost: k96=v96, server now answers "NONE"
 
 $ seedfall shrink -c seedfall.always.json -seed 1
@@ -222,6 +222,12 @@ faults before the failure (2):
 </ol>
 <figcaption>Fig. 9. Mean reward on 28 held-out scenarios, 16 hidden seeds each. The trained model is still 0.083 below the scripted oracle, mostly because it starts restarting a little too early. The full comparison, the paired confidence intervals and all three runs are in <a href="gym/#training">the gym write-up</a>.</figcaption>
 </figure>
+
+<h2 id="testing-the-tester">Testing the tester</h2>
+
+<p>A crash tester with bugs of its own is worse than none, because a run that passes when it should fail looks like good news. So the simulated disk, network and scheduler have their own tests, a nightly job runs the examples, broken ones included, against the result each should give, and <a href="docs/mutate.html"><code>seedfall mutate</code></a> breaks one guarantee at a time to see whether your checks notice.</p>
+
+<p>In December 2026 a full review of the code found places where seedfall itself was too kind. <code>seedfall verify</code> accepted a fix when a required property was never reached, and the linearizability check could miss a stale read. Both now fail as they should. What the tests cover is in <a href="docs/testing.html">testing seedfall itself</a>.</p>
 
 <h2 id="limits">Limits</h2>
 
